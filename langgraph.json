@@ -6,10 +6,9 @@
     "manager": "./apps/open-swe/src/graphs/manager/index.ts:graph"
   },
   "env": "./apps/open-swe/.env",
-  "dependencies": ["./apps/open-swe"],
-  "auth": {
-    "path": "./apps/open-swe/src/security/auth.ts:auth"
-  },
+  "dependencies": [
+    "./apps/open-swe"
+  ],
   "http": {
     "app": "./apps/open-swe/src/routes/app.ts:app",
     "configurable_headers": {
