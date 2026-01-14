@@ -54,6 +54,7 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/yarn.lock ./yarn.lock
 COPY --from=builder /app/.yarnrc.yml ./.yarnrc.yml
 COPY --from=builder /app/.yarn ./.yarn
+COPY --from=builder /app/.yarn-local/releases ./.yarn-local/releases
 
 # Fix ownership
 RUN chown -R nextjs:nodejs /app
