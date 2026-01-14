@@ -4,10 +4,20 @@ import { TIMEOUT_SEC } from "@openswe/shared/constants";
 import {
   isLocalMode,
   getLocalWorkingDirectory,
+  getExecutionMode,
+  isKubernetesMode,
 } from "@openswe/shared/open-swe/local-mode";
 import { getLocalShellExecutor } from "./local-shell-executor.js";
+import {
+  getKubernetesShellExecutor,
+  K8sSandboxConfig,
+} from "./kubernetes-shell-executor.js";
 import { createLogger, LogLevel } from "../logger.js";
-import { ExecuteCommandOptions, LocalExecuteResponse } from "./types.js";
+import {
+  ExecuteCommandOptions,
+  LocalExecuteResponse,
+  AnySandbox,
+} from "./types.js";
 import { getSandboxSessionOrThrow } from "../../tools/utils/get-sandbox-id.js";
 
 const logger = createLogger(LogLevel.INFO, "ShellExecutor");
@@ -46,23 +56,34 @@ export class ShellExecutor {
     const commandString = Array.isArray(command) ? command.join(" ") : command;
     const environment = { ...DEFAULT_ENV, ...env };
 
+    const executionMode = getExecutionMode(this.config);
+
     logger.info("Executing command", {
       command: commandString,
       workdir,
-      localMode: isLocalMode(this.config),
+      executionMode,
     });
 
-    if (isLocalMode(this.config)) {
-      return this.executeLocal(commandString, workdir, environment, timeout);
-    } else {
-      return this.executeSandbox(
-        commandString,
-        workdir,
-        environment,
-        timeout,
-        sandbox,
-        sandboxSessionId,
-      );
+    switch (executionMode) {
+      case "local":
+        return this.executeLocal(commandString, workdir, environment, timeout);
+      case "kubernetes":
+        return this.executeKubernetes(
+          commandString,
+          workdir,
+          environment,
+          timeout,
+          sandboxSessionId,
+        );
+      default:
+        return this.executeSandbox(
+          commandString,
+          workdir,
+          environment,
+          timeout,
+          sandbox,
+          sandboxSessionId,
+        );
     }
   }
 
@@ -87,6 +108,41 @@ export class ShellExecutor {
   }
 
   /**
+   * Execute command in Kubernetes pod
+   */
+  private async executeKubernetes(
+    command: string,
+    workdir?: string,
+    env?: Record<string, string>,
+    timeout?: number,
+    sandboxSessionId?: string,
+  ): Promise<LocalExecuteResponse> {
+    if (!sandboxSessionId) {
+      throw new Error(
+        "Kubernetes execution requires sandboxSessionId to identify the pod",
+      );
+    }
+
+    const namespace = process.env.OPEN_SWE_SANDBOX_NAMESPACE || "agent-sandbox";
+    const podName = `sandbox-${sandboxSessionId}`;
+
+    const k8sConfig: K8sSandboxConfig = {
+      namespace,
+      podName,
+      containerName: "sandbox",
+      workingDirectory: workdir || "/workspace",
+    };
+
+    const executor = getKubernetesShellExecutor(k8sConfig);
+
+    return await executor.executeCommand(command, {
+      workdir,
+      env,
+      timeout,
+    });
+  }
+
+  /**
    * Execute command in sandbox
    */
   private async executeSandbox(
@@ -94,11 +150,13 @@ export class ShellExecutor {
     workdir?: string,
     env?: Record<string, string>,
     timeout?: number,
-    sandbox?: Sandbox,
+    sandbox?: AnySandbox,
     sandboxSessionId?: string,
   ): Promise<LocalExecuteResponse> {
+    // In Daytona mode, we expect a Daytona Sandbox
+    // If no sandbox provided, get it from session
     const sandbox_ =
-      sandbox ??
+      (sandbox as Sandbox | undefined) ??
       (await getSandboxSessionOrThrow({
         xSandboxSessionId: sandboxSessionId,
       }));
@@ -116,6 +174,20 @@ export class ShellExecutor {
    */
   checkLocalMode(): boolean {
     return isLocalMode(this.config);
+  }
+
+  /**
+   * Check if we're in Kubernetes mode
+   */
+  checkKubernetesMode(): boolean {
+    return isKubernetesMode(this.config);
+  }
+
+  /**
+   * Get the current execution mode
+   */
+  getExecutionMode(): string {
+    return getExecutionMode(this.config);
   }
 
   /**

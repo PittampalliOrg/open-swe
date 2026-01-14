@@ -10,8 +10,8 @@ import { AIMessage, ToolMessage } from "@langchain/core/messages";
 import { v4 as uuidv4 } from "uuid";
 import { createReviewStartedToolFields } from "@openswe/shared/open-swe/tools";
 import { getSandboxErrorFields } from "../../../utils/sandbox-error-fields.js";
-import { Sandbox } from "@daytonaio/sdk";
 import { createShellExecutor } from "../../../utils/shell-executor/index.js";
+import { AnySandbox } from "../../../utils/shell-executor/types.js";
 
 const logger = createLogger(LogLevel.INFO, "InitializeStateNode");
 
@@ -47,7 +47,7 @@ function createReviewStartedMessage() {
 }
 
 async function getChangedFiles(
-  sandbox: Sandbox,
+  sandbox: AnySandbox,
   baseBranchName: string,
   repoRoot: string,
   config: GraphConfig,
@@ -76,7 +76,7 @@ async function getChangedFiles(
 }
 
 async function getBaseBranchName(
-  sandbox: Sandbox,
+  sandbox: AnySandbox,
   repoRoot: string,
   config: GraphConfig,
 ): Promise<string> {

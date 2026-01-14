@@ -1,4 +1,8 @@
 import { Sandbox } from "@daytonaio/sdk";
+import { K8sSandbox } from "../kubernetes-sandbox.js";
+
+// Union type for any sandbox implementation
+export type AnySandbox = Sandbox | K8sSandbox;
 
 export interface LocalExecuteResponse {
   exitCode: number;
@@ -14,6 +18,6 @@ export interface ExecuteCommandOptions {
   workdir?: string;
   env?: Record<string, string>;
   timeout?: number;
-  sandbox?: Sandbox;
+  sandbox?: AnySandbox;
   sandboxSessionId?: string;
 }

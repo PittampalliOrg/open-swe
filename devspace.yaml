@@ -1,0 +1,221 @@
+version: v2beta1
+name: open-swe
+
+vars:
+  IMAGE_REPO: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe
+  DEVCONTAINER_IMAGE: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-devspace:latest
+
+dev:
+  open-swe-api:
+    namespace: open-swe
+    imageSelector: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-agent:latest
+    container: api-server
+    devImage: ${DEVCONTAINER_IMAGE}
+    workingDir: /workspace
+    env:
+      - name: PUPPETEER_SKIP_DOWNLOAD
+        value: "true"
+      - name: OPEN_SWE_LOCAL_MODE
+        value: "true"
+      - name: GITHUB_APP_NAME
+        value: "open-swe-devspace"
+      - name: GITHUB_APP_ID
+        value: "111111"
+      - name: GITHUB_APP_PRIVATE_KEY
+        value: |
+          -----BEGIN PRIVATE KEY-----
+          DEVSPACE_PLACEHOLDER
+          -----END PRIVATE KEY-----
+      - name: GITHUB_WEBHOOK_SECRET
+        value: "devspace-secret"
+      - name: GITHUB_APP_CLIENT_SECRET
+        value: "devspace-client-secret"
+      - name: GITHUB_APP_REDIRECT_URI
+        value: "https://open-swe-ui.cnoe.localtest.me:8443/api/auth/github/callback"
+      - name: NEXT_PUBLIC_GITHUB_APP_CLIENT_ID
+        value: "devspace-client-id"
+
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "4Gi"
+      limits:
+        cpu: "4"
+        memory: "16Gi"
+
+    patches:
+      - op: remove
+        path: spec.containers[0].livenessProbe
+      - op: remove
+        path: spec.containers[0].readinessProbe
+      - op: remove
+        path: spec.containers[0].startupProbe
+      - op: replace
+        path: spec.containers[0].imagePullPolicy
+        value: IfNotPresent
+
+    persistPaths:
+      - path: /.devspace
+        skipPopulate: true
+      - path: /workspace
+        skipPopulate: true
+
+    sync:
+      - path: .:/workspace
+        startContainer: true
+        initialSync: mirrorLocal
+        printLogs: true
+        excludePaths:
+          - node_modules/
+          - "**/node_modules/"
+          - .git/
+          - .turbo/
+          - .next/
+          - .yarn/cache/
+          - .yarn/install-state.gz
+          - .yarn-local/cache/
+          - .devspace/
+          - dist/
+          - .devenv/
+          - .direnv/
+          - .DS_Store
+          - "*.swp"
+          - "*.swo"
+
+    command:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        cd /workspace
+        export PUPPETEER_SKIP_DOWNLOAD=true
+        yarn config set enableStrictSsl false
+        yarn install --immutable || yarn install
+        export PUPPETEER_SKIP_DOWNLOAD=true
+        exec yarn workspace @openswe/agent dev
+
+    ports:
+      - port: "2024:2024"
+      - port: "7007:7007"
+
+    terminal:
+      enabled: true
+      command: /bin/bash
+      workDir: /workspace
+
+    ssh:
+      enabled: true
+      localPort: 2222
+
+  open-swe-web:
+    namespace: open-swe
+    imageSelector: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-web:latest
+    container: web
+    devImage: ${DEVCONTAINER_IMAGE}
+    workingDir: /workspace
+
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "2Gi"
+      limits:
+        cpu: "2"
+        memory: "4Gi"
+
+    patches:
+      - op: remove
+        path: spec.containers[0].livenessProbe
+      - op: remove
+        path: spec.containers[0].readinessProbe
+      - op: replace
+        path: spec.containers[0].imagePullPolicy
+        value: IfNotPresent
+
+    persistPaths:
+      - path: /.devspace
+        skipPopulate: true
+      - path: /workspace
+        skipPopulate: true
+
+    sync:
+      - path: .:/workspace
+        startContainer: true
+        initialSync: mirrorLocal
+        printLogs: true
+        excludePaths:
+          - node_modules/
+          - "**/node_modules/"
+          - .git/
+          - .turbo/
+          - .next/
+          - .yarn/cache/
+          - .yarn/install-state.gz
+          - .yarn-local/cache/
+          - .devspace/
+          - dist/
+          - .devenv/
+          - .direnv/
+          - .DS_Store
+          - "*.swp"
+          - "*.swo"
+
+    env:
+      - name: NEXT_PUBLIC_API_URL
+        value: "https://open-swe-ui.cnoe.localtest.me:8443/api"
+      - name: LANGGRAPH_API_URL
+        value: "http://open-swe-langgraph-cloud-api-server.open-swe.svc.cluster.local:80"
+      - name: NODE_ENV
+        value: "development"
+      - name: PUPPETEER_SKIP_DOWNLOAD
+        value: "true"
+      - name: OPEN_SWE_LOCAL_MODE
+        value: "true"
+      - name: NEXT_PUBLIC_GITHUB_APP_CLIENT_ID
+        value: "devspace-client-id"
+      - name: GITHUB_APP_ID
+        value: "111111"
+      - name: GITHUB_APP_PRIVATE_KEY
+        value: |
+          -----BEGIN PRIVATE KEY-----
+          DEVSPACE_PLACEHOLDER
+          -----END PRIVATE KEY-----
+      - name: GITHUB_APP_CLIENT_SECRET
+        value: "devspace-client-secret"
+      - name: GITHUB_APP_REDIRECT_URI
+        value: "https://open-swe-ui.cnoe.localtest.me:8443/api/auth/github/callback"
+      - name: GITHUB_WEBHOOK_SECRET
+        value: "devspace-secret"
+      - name: GITHUB_APP_NAME
+        value: "open-swe-devspace"
+
+    command:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        cd /workspace
+        yarn config set enableStrictSsl false
+        yarn install --immutable || yarn install
+        export PUPPETEER_SKIP_DOWNLOAD=true
+        exec yarn workspace @openswe/web dev --hostname 0.0.0.0 --port 3000
+
+    ports:
+      - port: "3000:3000"
+
+    terminal:
+      enabled: true
+      command: /bin/bash
+      workDir: /workspace
+
+pipelines:
+  dev:
+    run: |
+      echo "Starting Open-SWE development mode..."
+      start_dev open-swe-api
+      start_dev open-swe-web
+
+  deploy:
+    run: |
+      echo "Building and deploying Open-SWE..."
+      build_images --all
+      create_deployments --all

@@ -25,9 +25,13 @@ import { DEFAULT_SANDBOX_CREATE_PARAMS } from "../../constants.js";
 import { getCustomRules } from "../../utils/custom-rules.js";
 import { withRetry } from "../../utils/retry.js";
 import {
-  isLocalMode,
   getLocalWorkingDirectory,
+  getExecutionMode,
 } from "@openswe/shared/open-swe/local-mode";
+import {
+  getKubernetesSandboxManager,
+  K8sSandbox,
+} from "../../utils/kubernetes-sandbox.js";
 
 const logger = createLogger(LogLevel.INFO, "InitializeSandbox");
 
@@ -83,9 +87,21 @@ export async function initializeSandbox(
     }),
   ];
 
-  // Check if we're in local mode before trying to get GitHub tokens
-  if (isLocalMode(config)) {
+  const executionMode = getExecutionMode(config);
+
+  // Check for local mode
+  if (executionMode === "local") {
     return initializeSandboxLocal(
+      state,
+      config,
+      emitStepEvent,
+      createEventsMessage,
+    );
+  }
+
+  // Check for Kubernetes mode
+  if (executionMode === "kubernetes") {
+    return initializeSandboxKubernetes(
       state,
       config,
       emitStepEvent,
@@ -479,6 +495,266 @@ async function initializeSandboxLocal(
     messages: [...(state.messages || []), ...createEventsMessage()],
     dependenciesInstalled: false,
     customRules: await getCustomRules(null as any, absoluteRepoDir, config),
+    branchName: branchName,
+  };
+}
+
+/**
+ * Kubernetes mode version of initializeSandbox
+ * Creates K8s pods for sandboxed execution
+ */
+async function initializeSandboxKubernetes(
+  state: InitializeSandboxState,
+  config: GraphConfig,
+  emitStepEvent: (
+    base: CustomNodeEvent,
+    status: "pending" | "success" | "error" | "skipped",
+    error?: string,
+  ) => void,
+  createEventsMessage: () => BaseMessage[],
+): Promise<Partial<InitializeSandboxState>> {
+  const { sandboxSessionId, targetRepository, branchName } = state;
+  const repoName = `${targetRepository.owner}/${targetRepository.repo}`;
+
+  // In K8s mode, GitHub tokens are optional (public repos can be cloned without auth)
+  let githubInstallationToken: string | undefined;
+  try {
+    const tokens = getGitHubTokensFromConfig(config);
+    githubInstallationToken = tokens.githubInstallationToken;
+  } catch {
+    logger.info("GitHub tokens not available, will clone as public repo");
+    githubInstallationToken = undefined;
+  }
+
+  const k8sManager = getKubernetesSandboxManager();
+
+  // Try to resume existing sandbox
+  if (sandboxSessionId) {
+    const resumeSandboxActionId = uuidv4();
+    const baseResumeSandboxAction: CustomNodeEvent = {
+      nodeId: INITIALIZE_NODE_ID,
+      createdAt: new Date().toISOString(),
+      actionId: resumeSandboxActionId,
+      action: "Resuming K8s sandbox",
+      data: {
+        status: "pending",
+        sandboxSessionId,
+        branch: branchName,
+        repo: repoName,
+      },
+    };
+    emitStepEvent(baseResumeSandboxAction, "pending");
+
+    try {
+      const existingSandbox = await k8sManager.get(sandboxSessionId);
+
+      if (existingSandbox.state === "started") {
+        emitStepEvent(baseResumeSandboxAction, "success");
+
+        // Pull latest changes
+        const pullLatestChangesActionId = uuidv4();
+        const basePullLatestChangesAction: CustomNodeEvent = {
+          nodeId: INITIALIZE_NODE_ID,
+          createdAt: new Date().toISOString(),
+          actionId: pullLatestChangesActionId,
+          action: "Pulling latest changes",
+          data: {
+            status: "pending",
+            sandboxSessionId,
+            branch: branchName,
+            repo: repoName,
+          },
+        };
+        emitStepEvent(basePullLatestChangesAction, "pending");
+
+        try {
+          const repoDir = `/workspace/${targetRepository.repo}`;
+          await existingSandbox.git.pull(
+            repoDir,
+            "git",
+            githubInstallationToken || "",
+          );
+          emitStepEvent(basePullLatestChangesAction, "success");
+        } catch {
+          emitStepEvent(basePullLatestChangesAction, "skipped");
+        }
+
+        // Generate codebase tree
+        const generateCodebaseTreeActionId = uuidv4();
+        const baseGenerateCodebaseTreeAction: CustomNodeEvent = {
+          nodeId: INITIALIZE_NODE_ID,
+          createdAt: new Date().toISOString(),
+          actionId: generateCodebaseTreeActionId,
+          action: "Generating codebase tree",
+          data: {
+            status: "pending",
+            sandboxSessionId,
+            branch: branchName,
+            repo: repoName,
+          },
+        };
+        emitStepEvent(baseGenerateCodebaseTreeAction, "pending");
+
+        let codebaseTree: string | undefined;
+        try {
+          const repoDir = `/workspace/${targetRepository.repo}`;
+          const treeResult = await existingSandbox.process.executeCommand(
+            `git ls-files | head -500 | tree --fromfile -L 3 2>/dev/null || find . -type f | head -100`,
+            repoDir,
+            undefined,
+            60,
+          );
+          codebaseTree =
+            treeResult.exitCode === 0 ? treeResult.result : undefined;
+          emitStepEvent(
+            baseGenerateCodebaseTreeAction,
+            codebaseTree ? "success" : "error",
+          );
+        } catch {
+          emitStepEvent(
+            baseGenerateCodebaseTreeAction,
+            "error",
+            "Failed to generate codebase tree",
+          );
+        }
+
+        return {
+          sandboxSessionId: existingSandbox.id,
+          codebaseTree,
+          messages: createEventsMessage(),
+          customRules: await getCustomRules(
+            null as any,
+            `/workspace/${targetRepository.repo}`,
+            config,
+          ),
+        };
+      }
+    } catch {
+      emitStepEvent(
+        baseResumeSandboxAction,
+        "skipped",
+        "Unable to resume K8s sandbox. A new environment will be created.",
+      );
+    }
+  }
+
+  // Create new K8s sandbox
+  const createSandboxActionId = uuidv4();
+  const baseCreateSandboxAction: CustomNodeEvent = {
+    nodeId: INITIALIZE_NODE_ID,
+    createdAt: new Date().toISOString(),
+    actionId: createSandboxActionId,
+    action: "Creating K8s sandbox",
+    data: {
+      status: "pending",
+      sandboxSessionId: null,
+      branch: branchName,
+      repo: repoName,
+    },
+  };
+  emitStepEvent(baseCreateSandboxAction, "pending");
+
+  let sandbox: K8sSandbox;
+  try {
+    sandbox = await k8sManager.create(
+      { autoDeleteInterval: 30 },
+      { timeout: 120 },
+    );
+    emitStepEvent(baseCreateSandboxAction, "success");
+  } catch (e) {
+    logger.error("Failed to create K8s sandbox", { e });
+    emitStepEvent(
+      baseCreateSandboxAction,
+      "error",
+      "Failed to create K8s sandbox. Please try again later.",
+    );
+    throw new Error("Failed to create K8s sandbox.");
+  }
+
+  // Clone repository
+  const cloneRepoActionId = uuidv4();
+  const baseCloneRepoAction: CustomNodeEvent = {
+    nodeId: INITIALIZE_NODE_ID,
+    createdAt: new Date().toISOString(),
+    actionId: cloneRepoActionId,
+    action: "Cloning repository",
+    data: {
+      status: "pending",
+      sandboxSessionId: sandbox.id,
+      branch: branchName,
+      repo: repoName,
+    },
+  };
+  emitStepEvent(baseCloneRepoAction, "pending");
+
+  try {
+    const repoUrl = `https://github.com/${targetRepository.owner}/${targetRepository.repo}.git`;
+    const repoDir = `/workspace/${targetRepository.repo}`;
+
+    await sandbox.git.clone(
+      repoUrl,
+      repoDir,
+      branchName || targetRepository.branch || "main",
+      undefined,
+      "git",
+      githubInstallationToken,
+    );
+    emitStepEvent(baseCloneRepoAction, "success");
+  } catch (e) {
+    logger.error("Failed to clone repository in K8s sandbox", { e });
+    emitStepEvent(baseCloneRepoAction, "error", "Failed to clone repository.");
+    throw new Error("Failed to clone repository in K8s sandbox.");
+  }
+
+  // Generate codebase tree
+  const generateCodebaseTreeActionId = uuidv4();
+  const baseGenerateCodebaseTreeAction: CustomNodeEvent = {
+    nodeId: INITIALIZE_NODE_ID,
+    createdAt: new Date().toISOString(),
+    actionId: generateCodebaseTreeActionId,
+    action: "Generating codebase tree",
+    data: {
+      status: "pending",
+      sandboxSessionId: sandbox.id,
+      branch: branchName,
+      repo: repoName,
+    },
+  };
+  emitStepEvent(baseGenerateCodebaseTreeAction, "pending");
+
+  let codebaseTree: string | undefined;
+  try {
+    const repoDir = `/workspace/${targetRepository.repo}`;
+    const treeResult = await sandbox.process.executeCommand(
+      `git ls-files | head -500 | tree --fromfile -L 3 2>/dev/null || find . -type f | head -100`,
+      repoDir,
+      undefined,
+      60,
+    );
+    codebaseTree = treeResult.exitCode === 0 ? treeResult.result : undefined;
+    emitStepEvent(
+      baseGenerateCodebaseTreeAction,
+      codebaseTree ? "success" : "error",
+    );
+  } catch {
+    emitStepEvent(
+      baseGenerateCodebaseTreeAction,
+      "error",
+      "Failed to generate codebase tree.",
+    );
+  }
+
+  return {
+    sandboxSessionId: sandbox.id,
+    targetRepository,
+    codebaseTree,
+    messages: createEventsMessage(),
+    dependenciesInstalled: false,
+    customRules: await getCustomRules(
+      null as any,
+      `/workspace/${targetRepository.repo}`,
+      config,
+    ),
     branchName: branchName,
   };
 }

@@ -5,6 +5,7 @@ import {
   GITHUB_INSTALLATION_TOKEN_COOKIE,
   GITHUB_INSTALLATION_NAME,
   GITHUB_INSTALLATION_ID,
+  LOCAL_MODE_HEADER,
 } from "@openswe/shared/constants";
 import {
   getGitHubInstallationTokenOrThrow,
@@ -12,6 +13,9 @@ import {
   getGitHubAccessTokenOrThrow,
 } from "./utils";
 import { encryptSecret } from "@openswe/shared/crypto";
+
+// Check if local mode is enabled (bypasses GitHub App requirement)
+const isLocalModeEnabled = process.env.OPEN_SWE_LOCAL_MODE === "true";
 
 // This file acts as a proxy for requests to your LangGraph server.
 // Read the [Going to Production](https://github.com/langchain-ai/agent-chat-ui?tab=readme-ov-file#going-to-production) section for more information.
@@ -48,13 +52,21 @@ export const { GET, POST, PUT, PATCH, DELETE, OPTIONS, runtime } =
       }
       return body;
     },
-    headers: async (req) => {
+    headers: async (req): Promise<Record<string, string>> => {
       const encryptionKey = process.env.SECRETS_ENCRYPTION_KEY;
       if (!encryptionKey) {
         throw new Error(
           "SECRETS_ENCRYPTION_KEY environment variable is required",
         );
       }
+
+      // Local mode: bypass GitHub App requirement
+      if (isLocalModeEnabled) {
+        return {
+          [LOCAL_MODE_HEADER]: "true",
+        };
+      }
+
       const installationIdCookie = req.cookies.get(
         GITHUB_INSTALLATION_ID_COOKIE,
       )?.value;

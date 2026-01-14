@@ -5,7 +5,11 @@ import { DEFAULT_SANDBOX_CREATE_PARAMS } from "../constants.js";
 import { getGitHubTokensFromConfig } from "./github-tokens.js";
 import { cloneRepo } from "./github/git.js";
 import { FAILED_TO_GENERATE_TREE_MESSAGE, getCodebaseTree } from "./tree.js";
-import { isLocalMode } from "@openswe/shared/open-swe/local-mode";
+import { getExecutionMode } from "@openswe/shared/open-swe/local-mode";
+import {
+  getKubernetesSandboxManager,
+  K8sSandbox,
+} from "./kubernetes-sandbox.js";
 
 const logger = createLogger(LogLevel.INFO, "Sandbox");
 
@@ -93,11 +97,13 @@ export async function getSandboxWithErrorHandling(
   branchName: string,
   config: GraphConfig,
 ): Promise<{
-  sandbox: Sandbox;
+  sandbox: Sandbox | K8sSandbox;
   codebaseTree: string | null;
   dependenciesInstalled: boolean | null;
 }> {
-  if (isLocalMode(config)) {
+  const executionMode = getExecutionMode(config);
+
+  if (executionMode === "local") {
     const mockSandbox = {
       id: sandboxSessionId || "local-mock-sandbox",
       state: "started",
@@ -108,6 +114,16 @@ export async function getSandboxWithErrorHandling(
       codebaseTree: null,
       dependenciesInstalled: null,
     };
+  }
+
+  // Kubernetes mode
+  if (executionMode === "kubernetes") {
+    return getSandboxWithErrorHandlingK8s(
+      sandboxSessionId,
+      targetRepository,
+      branchName,
+      config,
+    );
   }
   try {
     if (!sandboxSessionId) {
@@ -185,4 +201,101 @@ export async function getSandboxWithErrorHandling(
       dependenciesInstalled: false,
     };
   }
+}
+
+/**
+ * Kubernetes-specific sandbox handling
+ */
+async function getSandboxWithErrorHandlingK8s(
+  sandboxSessionId: string | undefined,
+  targetRepository: TargetRepository,
+  branchName: string,
+  config: GraphConfig,
+): Promise<{
+  sandbox: K8sSandbox;
+  codebaseTree: string | null;
+  dependenciesInstalled: boolean | null;
+}> {
+  const k8sManager = getKubernetesSandboxManager();
+  const { githubInstallationToken } = getGitHubTokensFromConfig(config);
+
+  try {
+    if (sandboxSessionId) {
+      // Try to get existing sandbox
+      logger.info("Getting existing K8s sandbox", { sandboxSessionId });
+      const sandbox = await k8sManager.get(sandboxSessionId);
+
+      if (sandbox.state === "started") {
+        return {
+          sandbox,
+          codebaseTree: null,
+          dependenciesInstalled: null,
+        };
+      }
+
+      if (sandbox.state === "stopped") {
+        await sandbox.start();
+        return {
+          sandbox,
+          codebaseTree: null,
+          dependenciesInstalled: null,
+        };
+      }
+
+      // For failed/pending state, create new sandbox
+      logger.info("K8s sandbox in unrecoverable state, creating new one", {
+        state: sandbox.state,
+      });
+    }
+  } catch (error) {
+    logger.info("Failed to get existing K8s sandbox, creating new one", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+
+  // Create new Kubernetes sandbox
+  logger.info("Creating new K8s sandbox", { targetRepository });
+  const sandbox = await k8sManager.create(
+    { autoDeleteInterval: 30 }, // 30 minutes
+    { timeout: 120 },
+  );
+
+  // Clone repository into the sandbox
+  const repoUrl = `https://github.com/${targetRepository.owner}/${targetRepository.repo}.git`;
+  const repoDir = `/workspace/${targetRepository.repo}`;
+
+  await sandbox.git.clone(
+    repoUrl,
+    repoDir,
+    branchName || targetRepository.branch || "main",
+    undefined,
+    "git",
+    githubInstallationToken,
+  );
+
+  // Get codebase tree
+  const treeResult = await sandbox.process.executeCommand(
+    `cd "${repoDir}" && git ls-files | head -500 | tree --fromfile -L 3 2>/dev/null || find . -type f | head -100`,
+    repoDir,
+    undefined,
+    60,
+  );
+
+  const codebaseTree =
+    treeResult.exitCode === 0
+      ? treeResult.result
+      : FAILED_TO_GENERATE_TREE_MESSAGE;
+  const codebaseTreeToReturn =
+    codebaseTree === FAILED_TO_GENERATE_TREE_MESSAGE ? null : codebaseTree;
+
+  logger.info("K8s sandbox created and repo cloned", {
+    sandboxId: sandbox.id,
+    podName: sandbox.podName,
+  });
+
+  return {
+    sandbox,
+    codebaseTree: codebaseTreeToReturn,
+    dependenciesInstalled: false,
+  };
 }

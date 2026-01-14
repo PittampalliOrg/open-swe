@@ -11,6 +11,7 @@ import {
 import { isAllowedUser } from "@openswe/shared/github/allowed-users";
 import { decryptSecret } from "@openswe/shared/crypto";
 import { API_KEY_REQUIRED_MESSAGE } from "@openswe/shared/constants";
+import { isLocalMode } from "@openswe/shared/open-swe/local-mode";
 
 const logger = createLogger(LogLevel.INFO, "ModelManager");
 
@@ -113,6 +114,11 @@ export class ModelManager {
     graphConfig: GraphConfig,
     provider: Provider,
   ): string | null {
+    // In local mode, use environment API keys directly
+    if (isLocalMode(graphConfig)) {
+      return null;
+    }
+
     const userLogin = (graphConfig.configurable as any)?.langgraph_auth_user
       ?.display_name;
     const secretsEncryptionKey = process.env.SECRETS_ENCRYPTION_KEY;
@@ -379,25 +385,25 @@ export class ModelManager {
   ): ModelLoadConfig | null {
     const defaultModels: Record<Provider, Record<LLMTask, string>> = {
       anthropic: {
-        [LLMTask.PLANNER]: "claude-opus-4-5",
-        [LLMTask.PROGRAMMER]: "claude-opus-4-5",
-        [LLMTask.REVIEWER]: "claude-opus-4-5",
-        [LLMTask.ROUTER]: "claude-haiku-4-5-latest",
-        [LLMTask.SUMMARIZER]: "claude-opus-4-5",
+        [LLMTask.PLANNER]: "claude-opus-4-5-20251101",
+        [LLMTask.PROGRAMMER]: "claude-opus-4-5-20251101",
+        [LLMTask.REVIEWER]: "claude-opus-4-5-20251101",
+        [LLMTask.ROUTER]: "claude-3-5-haiku-20241022",
+        [LLMTask.SUMMARIZER]: "claude-opus-4-5-20251101",
       },
       "google-genai": {
-        [LLMTask.PLANNER]: "gemini-3-pro-preview",
-        [LLMTask.PROGRAMMER]: "gemini-3-pro-preview",
-        [LLMTask.REVIEWER]: "gemini-flash-latest",
-        [LLMTask.ROUTER]: "gemini-flash-latest",
-        [LLMTask.SUMMARIZER]: "gemini-3-pro-preview",
+        [LLMTask.PLANNER]: "gemini-1.5-pro",
+        [LLMTask.PROGRAMMER]: "gemini-1.5-pro",
+        [LLMTask.REVIEWER]: "gemini-1.5-flash",
+        [LLMTask.ROUTER]: "gemini-1.5-flash",
+        [LLMTask.SUMMARIZER]: "gemini-1.5-pro",
       },
       openai: {
-        [LLMTask.PLANNER]: "gpt-5-codex",
-        [LLMTask.PROGRAMMER]: "gpt-5-codex",
-        [LLMTask.REVIEWER]: "gpt-5-codex",
-        [LLMTask.ROUTER]: "gpt-5-nano",
-        [LLMTask.SUMMARIZER]: "gpt-5-mini",
+        [LLMTask.PLANNER]: "gpt-4o",
+        [LLMTask.PROGRAMMER]: "gpt-4o",
+        [LLMTask.REVIEWER]: "gpt-4o",
+        [LLMTask.ROUTER]: "gpt-4o-mini",
+        [LLMTask.SUMMARIZER]: "gpt-4o-mini",
       },
     };
 

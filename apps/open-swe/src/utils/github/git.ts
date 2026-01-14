@@ -1,5 +1,5 @@
-import { Sandbox } from "@daytonaio/sdk";
 import { createLogger, LogLevel } from "../logger.js";
+import { AnySandbox } from "../shell-executor/types.js";
 import {
   GraphConfig,
   TargetRepository,
@@ -43,7 +43,7 @@ export function parseGitStatusOutput(gitStatusOutput: string): string[] {
  */
 async function getValidFilesToCommit(
   absoluteRepoDir: string,
-  sandbox: Sandbox,
+  sandbox: AnySandbox,
   config: GraphConfig,
   excludePatterns: string[] = DEFAULT_EXCLUDED_PATTERNS,
 ): Promise<string[]> {
@@ -124,7 +124,7 @@ export function getBranchName(configOrThreadId: GraphConfig | string): string {
 
 export async function getChangedFilesStatus(
   absoluteRepoDir: string,
-  sandbox: Sandbox,
+  sandbox: AnySandbox,
   config: GraphConfig,
 ): Promise<string[]> {
   // Use unified shell executor
@@ -148,7 +148,7 @@ export async function getChangedFilesStatus(
 
 export async function stashAndClearChanges(
   absoluteRepoDir: string,
-  sandbox: Sandbox | null,
+  sandbox: AnySandbox | null,
   config?: GraphConfig,
 ): Promise<ExecuteResponse | false> {
   // In local mode, we don't want to stash and clear changes
@@ -204,7 +204,7 @@ function constructCommitMessage(): string {
 export async function checkoutBranchAndCommit(
   config: GraphConfig,
   targetRepository: TargetRepository,
-  sandbox: Sandbox,
+  sandbox: AnySandbox,
   options: {
     branchName?: string;
     githubInstallationToken: string;
@@ -384,7 +384,7 @@ export async function checkoutBranchAndCommit(
 
 export async function pushEmptyCommit(
   targetRepository: TargetRepository,
-  sandbox: Sandbox,
+  sandbox: AnySandbox,
   config: GraphConfig,
   options: {
     githubInstallationToken: string;
@@ -449,7 +449,7 @@ export async function pushEmptyCommit(
 
 export async function pullLatestChanges(
   absoluteRepoDir: string,
-  sandbox: Sandbox,
+  sandbox: AnySandbox,
   args: {
     githubInstallationToken: string;
   },
@@ -480,7 +480,7 @@ export async function pullLatestChanges(
  * The GitHub installation token is never persisted in the Git configuration or remote URLs.
  */
 export async function cloneRepo(
-  sandbox: Sandbox,
+  sandbox: AnySandbox,
   targetRepository: TargetRepository,
   args: {
     githubInstallationToken: string;
@@ -511,7 +511,7 @@ export async function cloneRepo(
  * Returns the branch name that was cloned.
  */
 async function performClone(
-  sandbox: Sandbox,
+  sandbox: AnySandbox,
   cloneUrl: string,
   args: {
     branchName: string | undefined;
@@ -624,7 +624,7 @@ async function performClone(
 }
 
 export interface CheckoutFilesOptions {
-  sandbox: Sandbox;
+  sandbox: AnySandbox;
   repoDir: string;
   commitSha: string;
   filePaths: string[];

@@ -84,7 +84,12 @@ export function TerminalInput({
   const { push } = useRouter();
   const { message, setMessage, clearCurrentDraft } = useDraftStorage();
   const { getConfig } = useConfigStore();
-  const { selectedRepository, repositories } = useGitHubAppProvider();
+  const {
+    selectedRepository,
+    repositories,
+    currentInstallation,
+    installationsLoading,
+  } = useGitHubAppProvider();
   const [loading, setLoading] = useState(false);
   const { user, isLoading: isUserLoading } = useUser();
 
@@ -96,6 +101,18 @@ export function TerminalInput({
   });
 
   const handleSend = async () => {
+    if (!currentInstallation) {
+      toast.error(
+        "Please wait for GitHub App installation to load, or select a repository from an organization where the app is installed",
+        {
+          richColors: true,
+          closeButton: true,
+          duration: 10_000,
+        },
+      );
+      return;
+    }
+
     if (!selectedRepository) {
       toast.error("Please select a repository first", {
         richColors: true,
@@ -279,7 +296,12 @@ export function TerminalInput({
         <Button
           onClick={handleSend}
           disabled={
-            disabled || !message.trim() || !selectedRepository || isUserLoading
+            disabled ||
+            !message.trim() ||
+            !selectedRepository ||
+            isUserLoading ||
+            installationsLoading ||
+            !currentInstallation
           }
           size="icon"
           variant="brand"

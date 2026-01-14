@@ -10,7 +10,11 @@ import {
   PLANNER_GRAPH_ID,
   OPEN_SWE_STREAM_MODE,
   MANAGER_GRAPH_ID,
+  LOCAL_MODE_HEADER,
 } from "@openswe/shared/constants";
+
+// Check if local mode is enabled (bypasses GitHub App requirement)
+const isLocalModeEnabled = process.env.OPEN_SWE_LOCAL_MODE === "true";
 import {
   getGitHubInstallationTokenOrThrow,
   getInstallationNameFromReq,
@@ -36,6 +40,14 @@ async function getRequestHeaders(
   if (!encryptionKey) {
     throw new Error("SECRETS_ENCRYPTION_KEY environment variable is required");
   }
+
+  // Local mode: bypass GitHub App requirement
+  if (isLocalModeEnabled) {
+    return {
+      [LOCAL_MODE_HEADER]: "true",
+    };
+  }
+
   const installationIdCookie = req.cookies.get(
     GITHUB_INSTALLATION_ID_COOKIE,
   )?.value;

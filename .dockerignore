@@ -1,0 +1,17 @@
+.git
+.gitignore
+.turbo
+.devenv
+.devspace
+node_modules
+**/node_modules
+.yarn/cache
+.yarn/install-state.gz
+.next
+apps/web/.next/cache
+.DS_Store
+dist
+tmp
+*.log
+npm-debug.log*
+yarn-error.log*

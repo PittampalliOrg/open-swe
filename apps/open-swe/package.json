@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@daytonaio/sdk": "^0.25.5",
+    "@kubernetes/client-node": "^0.21.0",
     "@langchain/anthropic": "^0.3.26",
     "@langchain/community": "^0.3.47",
     "@langchain/core": "^0.3.65",

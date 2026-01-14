@@ -1,14 +1,63 @@
 import { GraphConfig } from "@openswe/shared/open-swe/types";
 
 /**
+ * Execution mode for the agent sandbox.
+ * - 'local': Execute commands directly on the host filesystem
+ * - 'daytona': Use Daytona cloud sandboxes
+ * - 'kubernetes': Use Kubernetes pods for sandboxed execution
+ */
+export type ExecutionMode = "local" | "daytona" | "kubernetes";
+
+/**
+ * Determines the execution mode based on environment and config.
+ * Priority: explicit env var > in-cluster detection > local mode check > daytona
+ */
+export function getExecutionMode(config?: GraphConfig): ExecutionMode {
+  // Check for explicit execution mode environment variable
+  const explicitMode = process.env.OPEN_SWE_EXECUTION_MODE;
+  if (
+    explicitMode === "kubernetes" ||
+    explicitMode === "local" ||
+    explicitMode === "daytona"
+  ) {
+    return explicitMode;
+  }
+
+  // Auto-detect Kubernetes in-cluster environment
+  if (process.env.KUBERNETES_SERVICE_HOST && !isLocalModeFromEnv()) {
+    return "kubernetes";
+  }
+
+  // Check for local mode
+  if (isLocalMode(config)) {
+    return "local";
+  }
+
+  // Default to Daytona
+  return "daytona";
+}
+
+/**
+ * Checks if we're in Kubernetes execution mode
+ */
+export function isKubernetesMode(config?: GraphConfig): boolean {
+  return getExecutionMode(config) === "kubernetes";
+}
+
+/**
  * Checks if the current execution context is in local mode
  * (working on local files instead of sandbox/Daytona)
  */
 export function isLocalMode(config?: GraphConfig): boolean {
-  if (!config) {
-    return isLocalModeFromEnv();
+  // Check environment variable first - if set, local mode is enabled regardless of config
+  if (isLocalModeFromEnv()) {
+    return true;
   }
-  return (config.configurable as any)?.["x-local-mode"] === "true";
+  // Then check config header
+  if (config?.configurable) {
+    return (config.configurable as any)?.["x-local-mode"] === "true";
+  }
+  return false;
 }
 
 /**
