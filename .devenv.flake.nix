@@ -12,7 +12,7 @@
   devenv_runtime = "/run/user/1000/devenv-fddf132";
   devenv_istesting = false;
   devenv_direnvrc_latest_version = 1;
-  container_name = "shell";
+  container_name = null;
   active_profiles = [
   ];
   hostname = "thinkpad";
@@ -49,7 +49,7 @@
   devenv_runtime = "/run/user/1000/devenv-fddf132";
   devenv_istesting = false;
   devenv_direnvrc_latest_version = 1;
-  container_name = "shell";
+  container_name = null;
   active_profiles = [
   ];
   hostname = "thinkpad";

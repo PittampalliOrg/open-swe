@@ -4,36 +4,70 @@ name: open-swe
 vars:
   IMAGE_REPO: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe
   DEVCONTAINER_IMAGE: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-devspace:latest
+  OPEN_SWE_AGENT_IMAGE: ${OPEN_SWE_AGENT_IMAGE:-gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-agent:v1.0.4}
+  OPEN_SWE_WEB_IMAGE: ${OPEN_SWE_WEB_IMAGE:-gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-web:v1.0.7}
 
 dev:
   open-swe-api:
     namespace: open-swe
-    imageSelector: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-agent:latest
+    imageSelector: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-agent
     container: api-server
     devImage: ${DEVCONTAINER_IMAGE}
     workingDir: /workspace
     env:
       - name: PUPPETEER_SKIP_DOWNLOAD
         value: "true"
+      - name: SSL_CERT_FILE
+        value: "/etc/ssl/certs/ca-bundle.crt"
+      - name: NODE_EXTRA_CA_CERTS
+        value: "/etc/ssl/certs/ca-bundle.crt"
+      - name: PORT
+        value: "8000"
       - name: OPEN_SWE_LOCAL_MODE
-        value: "true"
+        value: "false"
+      - name: OPEN_SWE_EXECUTION_MODE
+        value: "kubernetes"
       - name: GITHUB_APP_NAME
-        value: "open-swe-devspace"
+        value: "open-swe-pittampalli"
       - name: GITHUB_APP_ID
-        value: "111111"
+        value: "1770382"
       - name: GITHUB_APP_PRIVATE_KEY
         value: |
-          -----BEGIN PRIVATE KEY-----
-          DEVSPACE_PLACEHOLDER
-          -----END PRIVATE KEY-----
+          -----BEGIN RSA PRIVATE KEY-----
+          MIIEpAIBAAKCAQEAspSJSaSLBeMORc5qzHSPISNg4/Z3vWnT5Z/MlLGbDK7CrtPB
+          ez9zCusi4GreU4rIoflZR0BUYgaiiapqNvqJLhOlhSaJ386pFwGjG1e7fI62BhtD
+          mWR3tpAbeYTn8CBm2Q96qhO8f8uOv0Q9uiUM1kwj87ezOEuCXgrMIKEg2nx6DHie
+          MElF4QBOSbjv3cReVmGBxSFabqpKSi5hdBgaWE7YdSWUkKY9UiA6up3w161becyp
+          VwbDobrtOKSPifa0kOtPn7Ngw2nNIJZ3LHwDfGuVi0Cd6VqOzdVtSj+Ca01nptQX
+          bBCQjJLqT7SLjACo6daa2aKUA5w1fYWGzhKwEQIDAQABAoIBADbBosLo6BPbBiJT
+          Y53jU4vGrEvZ4+c5TtbGw9UIDFG8OEeg+F+RGfZMGPqU6izVjiVULpLRX85a2HW7
+          wiuvcGancYY9ReNRG7nJL7kPkpZjr955d6XOD4Lz9uiw3ulbFg4SV/tUZ+ULhm6R
+          PxgXijMfT5rIRfTJ+mRZjTOoFEnJg6lhE6VyGU6llW1LsfT6rw2fyMXUj4fqUBi7
+          Euf+KZZ7cewt2QF4DUTkGZyFW9I9oVklcHNZaJ3CBfi/HA+ehpVf6j2bJHFw+eSQ
+          AuZEq9Tcm2mRu50pm7aSImDsoy6lNNgaAbEYW8U3GcwMrMQKlMQgZOAJSU0pOLwg
+          Oja2z80CgYEA5nOqonZhQiTD38gv3WZ1Uu99uUZUGgE7KhdfKpvJDHAYAvuroWHU
+          jF7QfLxdD/2gIkEGLRve4ScvZa5/MwDE5zTvjbUDyGT9DMn+L/rdS+lU/20szZZH
+          6BTdRDluuFWZUOn/bCj8RBp8GbZZV2jsScrH2b0JihWbwdKYJjqOawsCgYEAxmC6
+          jiWvhKL835iRHsoOaq02vNf2EHuTsB2sJaVTEpZF/RyiR+I6g9p2/HJs2cYSBNB6
+          1+T2VBmdaAmuDwHA6j2yADGGe/cQYsKGZhIe5onLqXduKO3RC2M/T6PeBjyubR7C
+          1hqHY4w7cNJYwpFv9UxRqX/9PkiFmzTleXULItMCgYEAgUsJxAaIwJRh9M6a1Cuk
+          zXgiYG1tx/1C1XWxZfVrUfgd8KaEf5Gkr3COpj0ENXGFg1JaBbrqTAYxGGpTYSkg
+          T9uqPyX8zlSiiKdXXlHwEKQDlR8KkPmstC/oiFt0nCUiVHxEWsmP5yG42LAu5dSv
+          JSOJBseBb6B597+Qr3oQ50sCgYEAmAwVkNPTpm6iMOKoABhQWnUuqilAoTuGZAsq
+          IaSIeouRU0H6I+yCewMcBbvSMEw/DU+ZiBYmsyj6233n2fq3GRJ2du1+rU8dUQTV
+          rDAhXQOqhNZUKay1d+v235yylMc3zc0w+pdUw/j8qime/GoqjLGVObwupulA9kfh
+          xmjuQx8CgYA1PiX/byTmgcW/jZiTRZkOMlB05mocTwMZr8HPdiU3GIeX6bSmIFrE
+          RF2jvBfIMBYblitjfU1HZkKxobnRzUg7mdPgpJz6/0Ydbg5Kv+Y92z96qJrBm8af
+          v5JXMgcbdXe25C4W/NSVt/L8zGbyBiorOeiOZ/X8ML/G4OLSgHZn0g==
+          -----END RSA PRIVATE KEY-----
       - name: GITHUB_WEBHOOK_SECRET
-        value: "devspace-secret"
+        value: "35305a0eca43f1c4a6da7207e490524561ce91fd"
       - name: GITHUB_APP_CLIENT_SECRET
-        value: "devspace-client-secret"
+        value: "6bd46ccbf6014411bc5a3e68660a433ddda1ee1d"
       - name: GITHUB_APP_REDIRECT_URI
         value: "https://open-swe-ui.cnoe.localtest.me:8443/api/auth/github/callback"
       - name: NEXT_PUBLIC_GITHUB_APP_CLIENT_ID
-        value: "devspace-client-id"
+        value: "Iv23lijTdP8tBbSiCRre"
 
     resources:
       requests:
@@ -45,19 +79,25 @@ dev:
 
     patches:
       - op: remove
-        path: spec.containers[0].livenessProbe
+        path: spec.containers.name=api-server.livenessProbe
       - op: remove
-        path: spec.containers[0].readinessProbe
+        path: spec.containers.name=api-server.readinessProbe
       - op: remove
-        path: spec.containers[0].startupProbe
+        path: spec.containers.name=api-server.startupProbe
       - op: replace
-        path: spec.containers[0].imagePullPolicy
+        path: spec.containers.name=api-server.imagePullPolicy
         value: IfNotPresent
+      # Pod-level security context for PVC permissions
+      - op: add
+        path: spec.securityContext
+        value:
+          runAsUser: 0
+          runAsGroup: 0
+          fsGroup: 0
 
+    # Persist workspace for faster subsequent starts (node_modules cached)
     persistPaths:
-      - path: /.devspace
-        skipPopulate: true
-      - path: /workspace
+      - path: /tmp
         skipPopulate: true
 
     sync:
@@ -66,18 +106,24 @@ dev:
         initialSync: mirrorLocal
         printLogs: true
         excludePaths:
+          # Package manager artifacts (CRITICAL - node_modules can be large)
           - node_modules/
           - "**/node_modules/"
-          - .git/
-          - .turbo/
-          - .next/
           - .yarn/cache/
           - .yarn/install-state.gz
           - .yarn-local/cache/
-          - .devspace/
+          # Version control
+          - .git/
+          # Build outputs and caches
+          - .turbo/
+          - .next/
           - dist/
+          - "**/dist/"
+          # Dev environment artifacts
+          - .devspace/
           - .devenv/
           - .direnv/
+          # Editor/IDE files
           - .DS_Store
           - "*.swp"
           - "*.swo"
@@ -92,7 +138,7 @@ dev:
         yarn config set enableStrictSsl false
         yarn install --immutable || yarn install
         export PUPPETEER_SKIP_DOWNLOAD=true
-        exec yarn workspace @openswe/agent dev
+        exec /workspace/node_modules/.bin/langgraphjs dev --no-browser --config /workspace/langgraph.json --host 0.0.0.0 --port 8000
 
     ports:
       - port: "2024:2024"
@@ -109,7 +155,7 @@ dev:
 
   open-swe-web:
     namespace: open-swe
-    imageSelector: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-web:latest
+    imageSelector: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-web
     container: web
     devImage: ${DEVCONTAINER_IMAGE}
     workingDir: /workspace
@@ -124,17 +170,23 @@ dev:
 
     patches:
       - op: remove
-        path: spec.containers[0].livenessProbe
+        path: spec.containers.name=web.livenessProbe
       - op: remove
-        path: spec.containers[0].readinessProbe
+        path: spec.containers.name=web.readinessProbe
       - op: replace
-        path: spec.containers[0].imagePullPolicy
+        path: spec.containers.name=web.imagePullPolicy
         value: IfNotPresent
+      # Pod-level security context for PVC permissions
+      - op: add
+        path: spec.securityContext
+        value:
+          runAsUser: 0
+          runAsGroup: 0
+          fsGroup: 0
 
+    # Persist /tmp for faster subsequent starts
     persistPaths:
-      - path: /.devspace
-        skipPopulate: true
-      - path: /workspace
+      - path: /tmp
         skipPopulate: true
 
     sync:
@@ -143,50 +195,92 @@ dev:
         initialSync: mirrorLocal
         printLogs: true
         excludePaths:
+          # Package manager artifacts (CRITICAL - node_modules can be large)
           - node_modules/
           - "**/node_modules/"
-          - .git/
-          - .turbo/
-          - .next/
           - .yarn/cache/
           - .yarn/install-state.gz
           - .yarn-local/cache/
-          - .devspace/
+          # Version control
+          - .git/
+          # Build outputs and caches
+          - .turbo/
+          - .next/
           - dist/
+          - "**/dist/"
+          # Dev environment artifacts
+          - .devspace/
           - .devenv/
           - .direnv/
+          # Editor/IDE files
           - .DS_Store
           - "*.swp"
           - "*.swo"
 
     env:
       - name: NEXT_PUBLIC_API_URL
+      - name: NEXT_PUBLIC_API_URL
         value: "https://open-swe-ui.cnoe.localtest.me:8443/api"
+      - name: LANGGRAPH_API_URL
       - name: LANGGRAPH_API_URL
         value: "http://open-swe-langgraph-cloud-api-server.open-swe.svc.cluster.local:80"
       - name: NODE_ENV
+      - name: NODE_ENV
         value: "development"
       - name: PUPPETEER_SKIP_DOWNLOAD
+      - name: PUPPETEER_SKIP_DOWNLOAD
         value: "true"
+      - name: SSL_CERT_FILE
+        value: "/etc/ssl/certs/ca-bundle.crt"
+      - name: NODE_EXTRA_CA_CERTS
+        value: "/etc/ssl/certs/ca-bundle.crt"
       - name: OPEN_SWE_LOCAL_MODE
-        value: "true"
+        value: "false"
+      - name: OPEN_SWE_LOCAL_MODE
+        value: "false"
+      - name: OPEN_SWE_EXECUTION_MODE
+        value: "kubernetes"
       - name: NEXT_PUBLIC_GITHUB_APP_CLIENT_ID
-        value: "devspace-client-id"
+        value: "Iv23lijTdP8tBbSiCRre"
       - name: GITHUB_APP_ID
-        value: "111111"
+        value: "1770382"
       - name: GITHUB_APP_PRIVATE_KEY
         value: |
-          -----BEGIN PRIVATE KEY-----
-          DEVSPACE_PLACEHOLDER
-          -----END PRIVATE KEY-----
+          -----BEGIN RSA PRIVATE KEY-----
+          MIIEpAIBAAKCAQEAspSJSaSLBeMORc5qzHSPISNg4/Z3vWnT5Z/MlLGbDK7CrtPB
+          ez9zCusi4GreU4rIoflZR0BUYgaiiapqNvqJLhOlhSaJ386pFwGjG1e7fI62BhtD
+          mWR3tpAbeYTn8CBm2Q96qhO8f8uOv0Q9uiUM1kwj87ezOEuCXgrMIKEg2nx6DHie
+          MElF4QBOSbjv3cReVmGBxSFabqpKSi5hdBgaWE7YdSWUkKY9UiA6up3w161becyp
+          VwbDobrtOKSPifa0kOtPn7Ngw2nNIJZ3LHwDfGuVi0Cd6VqOzdVtSj+Ca01nptQX
+          bBCQjJLqT7SLjACo6daa2aKUA5w1fYWGzhKwEQIDAQABAoIBADbBosLo6BPbBiJT
+          Y53jU4vGrEvZ4+c5TtbGw9UIDFG8OEeg+F+RGfZMGPqU6izVjiVULpLRX85a2HW7
+          wiuvcGancYY9ReNRG7nJL7kPkpZjr955d6XOD4Lz9uiw3ulbFg4SV/tUZ+ULhm6R
+          PxgXijMfT5rIRfTJ+mRZjTOoFEnJg6lhE6VyGU6llW1LsfT6rw2fyMXUj4fqUBi7
+          Euf+KZZ7cewt2QF4DUTkGZyFW9I9oVklcHNZaJ3CBfi/HA+ehpVf6j2bJHFw+eSQ
+          AuZEq9Tcm2mRu50pm7aSImDsoy6lNNgaAbEYW8U3GcwMrMQKlMQgZOAJSU0pOLwg
+          Oja2z80CgYEA5nOqonZhQiTD38gv3WZ1Uu99uUZUGgE7KhdfKpvJDHAYAvuroWHU
+          jF7QfLxdD/2gIkEGLRve4ScvZa5/MwDE5zTvjbUDyGT9DMn+L/rdS+lU/20szZZH
+          6BTdRDluuFWZUOn/bCj8RBp8GbZZV2jsScrH2b0JihWbwdKYJjqOawsCgYEAxmC6
+          jiWvhKL835iRHsoOaq02vNf2EHuTsB2sJaVTEpZF/RyiR+I6g9p2/HJs2cYSBNB6
+          1+T2VBmdaAmuDwHA6j2yADGGe/cQYsKGZhIe5onLqXduKO3RC2M/T6PeBjyubR7C
+          1hqHY4w7cNJYwpFv9UxRqX/9PkiFmzTleXULItMCgYEAgUsJxAaIwJRh9M6a1Cuk
+          zXgiYG1tx/1C1XWxZfVrUfgd8KaEf5Gkr3COpj0ENXGFg1JaBbrqTAYxGGpTYSkg
+          T9uqPyX8zlSiiKdXXlHwEKQDlR8KkPmstC/oiFt0nCUiVHxEWsmP5yG42LAu5dSv
+          JSOJBseBb6B597+Qr3oQ50sCgYEAmAwVkNPTpm6iMOKoABhQWnUuqilAoTuGZAsq
+          IaSIeouRU0H6I+yCewMcBbvSMEw/DU+ZiBYmsyj6233n2fq3GRJ2du1+rU8dUQTV
+          rDAhXQOqhNZUKay1d+v235yylMc3zc0w+pdUw/j8qime/GoqjLGVObwupulA9kfh
+          xmjuQx8CgYA1PiX/byTmgcW/jZiTRZkOMlB05mocTwMZr8HPdiU3GIeX6bSmIFrE
+          RF2jvBfIMBYblitjfU1HZkKxobnRzUg7mdPgpJz6/0Ydbg5Kv+Y92z96qJrBm8af
+          v5JXMgcbdXe25C4W/NSVt/L8zGbyBiorOeiOZ/X8ML/G4OLSgHZn0g==
+          -----END RSA PRIVATE KEY-----
       - name: GITHUB_APP_CLIENT_SECRET
-        value: "devspace-client-secret"
+        value: "6bd46ccbf6014411bc5a3e68660a433ddda1ee1d"
       - name: GITHUB_APP_REDIRECT_URI
         value: "https://open-swe-ui.cnoe.localtest.me:8443/api/auth/github/callback"
       - name: GITHUB_WEBHOOK_SECRET
-        value: "devspace-secret"
+        value: "35305a0eca43f1c4a6da7207e490524561ce91fd"
       - name: GITHUB_APP_NAME
-        value: "open-swe-devspace"
+        value: "open-swe-pittampalli"
 
     command:
       - bash
@@ -194,6 +288,7 @@ dev:
       - |
         set -euo pipefail
         cd /workspace
+        export PUPPETEER_SKIP_DOWNLOAD=true
         yarn config set enableStrictSsl false
         yarn install --immutable || yarn install
         export PUPPETEER_SKIP_DOWNLOAD=true

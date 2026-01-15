@@ -146,7 +146,9 @@ export async function runPytestOnFiles(
     try {
       const jsonReportResult = await readFile({
         config: {},
-        sandbox,
+        // Note: langbench uses Daytona SDK directly, so sandboxSessionId is not available
+        // This code path is legacy and should be updated to use Kubernetes executor
+        sandboxSessionId: undefined,
         filePath: "/tmp/pytest_report.json",
         workDir: repoDir,
       });

@@ -56,6 +56,8 @@
     GITEA_USER = lib.mkDefault "giteaadmin";
     KARGO_PROJECT = "open-swe";
     DEVCONTAINER_IMAGE = "gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-devspace:latest";
+    OPEN_SWE_AGENT_IMAGE = "gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-agent:v1.0.4";
+    OPEN_SWE_WEB_IMAGE = "gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-web:v1.0.7";
   };
 
   scripts = {
@@ -182,6 +184,18 @@
             chmod 1777 $out/.devspace
             mkdir -p $out/workspace
             chmod 0777 $out/workspace
+
+            # Create passwd/group for proper user handling
+            mkdir -p $out/etc
+            echo "root:x:0:0:root:/root:/bin/bash" > $out/etc/passwd
+            echo "user:x:1000:1000:user:/workspace:/bin/bash" >> $out/etc/passwd
+            echo "nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin" >> $out/etc/passwd
+            echo "root:x:0:" > $out/etc/group
+            echo "user:x:1000:" >> $out/etc/group
+
+            # Create home directories
+            mkdir -p $out/root
+            chmod 0700 $out/root
           '')
         ];
       }

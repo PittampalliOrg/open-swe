@@ -10,6 +10,7 @@ KARGO_WAREHOUSE="${KARGO_WAREHOUSE:-open-swe-local}"
 
 NEXT_PUBLIC_API_URL="${NEXT_PUBLIC_API_URL:-https://open-swe-ui.cnoe.localtest.me:8443/api}"
 NEXT_PUBLIC_GITHUB_APP_CLIENT_ID="${NEXT_PUBLIC_GITHUB_APP_CLIENT_ID:-}"
+GITHUB_APP_REDIRECT_URI="${GITHUB_APP_REDIRECT_URI:-https://open-swe-ui.cnoe.localtest.me:8443/api/auth/github/callback}"
 NEXT_PUBLIC_ASSISTANT_ID="${NEXT_PUBLIC_ASSISTANT_ID:-}"
 NEXT_PUBLIC_ALLOWED_USERS_LIST="${NEXT_PUBLIC_ALLOWED_USERS_LIST:-}"
 
@@ -31,6 +32,7 @@ Options:
   --web-image <name>                 Web image repository name (default: open-swe-web)
   --next-public-api-url <url>        NEXT_PUBLIC_API_URL passed to the web build (default: production URL)
   --next-public-github-client-id <id> GitHub OAuth client ID for the web build
+  --github-app-redirect-uri <url>    GitHub App redirect URI for the web build
   --next-public-assistant-id <id>    Optional assistant id embed for UI
   --next-public-allowed-users <list> Optional comma separated allow list for UI
   --trigger-kargo                    Annotate the Kargo warehouse after push
@@ -41,7 +43,7 @@ Options:
 Environment overrides:
   REGISTRY_HOST, REGISTRY_OWNER, API_IMAGE_NAME, WEB_IMAGE_NAME,
   NEXT_PUBLIC_API_URL, NEXT_PUBLIC_GITHUB_APP_CLIENT_ID, NEXT_PUBLIC_ASSISTANT_ID,
-  NEXT_PUBLIC_ALLOWED_USERS_LIST, KARGO_NAMESPACE, KARGO_WAREHOUSE
+  NEXT_PUBLIC_ALLOWED_USERS_LIST, GITHUB_APP_REDIRECT_URI, KARGO_NAMESPACE, KARGO_WAREHOUSE
 EOF
   exit 0
 }
@@ -54,6 +56,7 @@ while [[ $# -gt 0 ]]; do
     --web-image) WEB_IMAGE_NAME="$2"; shift 2 ;;
     --next-public-api-url) NEXT_PUBLIC_API_URL="$2"; shift 2 ;;
     --next-public-github-client-id) NEXT_PUBLIC_GITHUB_APP_CLIENT_ID="$2"; shift 2 ;;
+    --github-app-redirect-uri) GITHUB_APP_REDIRECT_URI="$2"; shift 2 ;;
     --next-public-assistant-id) NEXT_PUBLIC_ASSISTANT_ID="$2"; shift 2 ;;
     --next-public-allowed-users) NEXT_PUBLIC_ALLOWED_USERS_LIST="$2"; shift 2 ;;
     --trigger-kargo) TRIGGER_KARGO=true; shift ;;
@@ -110,6 +113,7 @@ docker build \
   --file apps/web/Dockerfile \
   --build-arg NEXT_PUBLIC_API_URL="${NEXT_PUBLIC_API_URL}" \
   --build-arg NEXT_PUBLIC_GITHUB_APP_CLIENT_ID="${NEXT_PUBLIC_GITHUB_APP_CLIENT_ID}" \
+  --build-arg GITHUB_APP_REDIRECT_URI="${GITHUB_APP_REDIRECT_URI}" \
   --build-arg NEXT_PUBLIC_ASSISTANT_ID="${NEXT_PUBLIC_ASSISTANT_ID}" \
   --build-arg NEXT_PUBLIC_ALLOWED_USERS_LIST="${NEXT_PUBLIC_ALLOWED_USERS_LIST}" \
   --tag "${WEB_IMAGE_REF}" \

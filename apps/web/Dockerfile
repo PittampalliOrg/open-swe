@@ -22,12 +22,14 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # Required:
 ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_GITHUB_APP_CLIENT_ID
+ARG GITHUB_APP_REDIRECT_URI
 # Optional:
 ARG NEXT_PUBLIC_ASSISTANT_ID=""
 ARG NEXT_PUBLIC_ALLOWED_USERS_LIST=""
 
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 ENV NEXT_PUBLIC_GITHUB_APP_CLIENT_ID=${NEXT_PUBLIC_GITHUB_APP_CLIENT_ID}
+ENV GITHUB_APP_REDIRECT_URI=${GITHUB_APP_REDIRECT_URI}
 ENV NEXT_PUBLIC_ASSISTANT_ID=${NEXT_PUBLIC_ASSISTANT_ID}
 ENV NEXT_PUBLIC_ALLOWED_USERS_LIST=${NEXT_PUBLIC_ALLOWED_USERS_LIST}
 
@@ -40,21 +42,13 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-RUN corepack enable
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
-# Copy built app and dependencies
-COPY --from=builder /app/apps/web/.next ./apps/web/.next
-COPY --from=builder /app/apps/web/public ./apps/web/public
-COPY --from=builder /app/apps/web/package.json ./apps/web/package.json
-COPY --from=builder /app/packages ./packages
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/yarn.lock ./yarn.lock
-COPY --from=builder /app/.yarnrc.yml ./.yarnrc.yml
-COPY --from=builder /app/.yarn ./.yarn
-COPY --from=builder /app/.yarn-local/releases ./.yarn-local/releases
+# Copy standalone output and static assets
+COPY --from=builder /app/apps/web/.next/standalone ./
+COPY --from=builder /app/apps/web/.next/static /app/apps/web/.next/static
+COPY --from=builder /app/apps/web/public /app/apps/web/public
 
 # Fix ownership
 RUN chown -R nextjs:nodejs /app
@@ -68,4 +62,4 @@ EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 
-CMD ["yarn", "start"]
+CMD ["node", "server.js"]

@@ -2,6 +2,7 @@ import {
   GITHUB_INSTALLATION_RETURN_TO_COOKIE,
   GITHUB_INSTALLATION_STATE_COOKIE,
 } from "@/lib/auth";
+import { getPublicBaseUrl } from "@/lib/public-base-url";
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { GITHUB_TOKEN_COOKIE } from "@openswe/shared/constants";
@@ -43,7 +44,8 @@ export async function GET(request: NextRequest) {
     // Create a response that will redirect to the GitHub App installation page
     // Include the callback URL as a parameter to ensure GitHub redirects back to our app
     // Add the state as a custom parameter in the callback URL
-    const baseCallbackUrl = `${request.nextUrl.origin}/api/github/installation-callback`;
+    const publicBaseUrl = getPublicBaseUrl(request);
+    const baseCallbackUrl = `${publicBaseUrl}/api/github/installation-callback`;
     const callbackUrl = `${baseCallbackUrl}?custom_state=${encodeURIComponent(state)}`;
     const response = NextResponse.redirect(
       `https://github.com/apps/${githubAppName}/installations/new?redirect_uri=${encodeURIComponent(callbackUrl)}`,
@@ -66,7 +68,7 @@ export async function GET(request: NextRequest) {
     );
 
     // Store the current URL as the return_to URL so we can redirect back after installation
-    const returnTo = request.headers.get("referer") || "/";
+    const returnTo = request.headers.get("referer") || publicBaseUrl || "/";
     response.cookies.set(
       GITHUB_INSTALLATION_RETURN_TO_COOKIE,
       returnTo,

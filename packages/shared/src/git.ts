@@ -1,8 +1,9 @@
 import { SANDBOX_ROOT_DIR } from "./constants.js";
 import { TargetRepository, GraphConfig } from "./open-swe/types.js";
 import {
-  isLocalMode,
+  getExecutionMode,
   getLocalWorkingDirectory,
+  isLocalMode,
 } from "./open-swe/local-mode.js";
 
 export function getRepoAbsolutePath(
@@ -12,6 +13,10 @@ export function getRepoAbsolutePath(
   // Check for local mode first
   if (config && isLocalMode(config)) {
     return getLocalWorkingDirectory();
+  }
+
+  if (getExecutionMode(config) === "kubernetes") {
+    return `/workspace/${targetRepository.repo}`;
   }
 
   const repoName = targetRepository.repo;
