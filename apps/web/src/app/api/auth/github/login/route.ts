@@ -1,10 +1,16 @@
 import { GITHUB_AUTH_STATE_COOKIE } from "@openswe/shared/constants";
+import { getPublicBaseUrl } from "@/lib/public-base-url";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function GET(_request: NextRequest) {
+export async function GET(request: NextRequest) {
   try {
-    const clientId = process.env.NEXT_PUBLIC_GITHUB_APP_CLIENT_ID;
-    const redirectUri = process.env.GITHUB_APP_REDIRECT_URI;
+    const clientId = process.env["NEXT_PUBLIC_GITHUB_APP_CLIENT_ID"];
+    const redirectUri =
+      process.env["GITHUB_APP_REDIRECT_URI"] ??
+      new URL(
+        "/api/auth/github/callback",
+        getPublicBaseUrl(request),
+      ).toString();
 
     if (!clientId || !redirectUri) {
       return NextResponse.json(

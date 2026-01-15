@@ -4,6 +4,7 @@ import {
   GITHUB_INSTALLATION_STATE_COOKIE,
   getInstallationCookieOptions,
 } from "@/lib/auth";
+import { getPublicBaseUrl } from "@/lib/public-base-url";
 import { NextRequest, NextResponse } from "next/server";
 
 /**
@@ -65,7 +66,10 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error("GitHub App installation callback error:", error);
     return NextResponse.redirect(
-      new URL("/?error=installation_callback_failed", request.url),
+      new URL(
+        "/?error=installation_callback_failed",
+        getPublicBaseUrl(request),
+      ),
     );
   }
 }

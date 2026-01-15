@@ -5,6 +5,7 @@ import {
   GITHUB_TOKEN_COOKIE,
 } from "@openswe/shared/constants";
 import { getInstallationCookieOptions } from "@/lib/auth";
+import { getPublicBaseUrl } from "@/lib/public-base-url";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(request: NextRequest) {
@@ -18,14 +19,17 @@ export async function GET(request: NextRequest) {
     // Handle GitHub App errors
     if (error) {
       return NextResponse.redirect(
-        new URL(`/?error=${encodeURIComponent(error)}`, request.url),
+        new URL(
+          `/?error=${encodeURIComponent(error)}`,
+          getPublicBaseUrl(request),
+        ),
       );
     }
 
     // Validate required parameters
     if (!code) {
       return NextResponse.redirect(
-        new URL("/?error=missing_code_parameter", request.url),
+        new URL("/?error=missing_code_parameter", getPublicBaseUrl(request)),
       );
     }
 
@@ -34,7 +38,7 @@ export async function GET(request: NextRequest) {
 
     if (storedState && state !== storedState) {
       return NextResponse.redirect(
-        new URL("/?error=invalid_state", request.url),
+        new URL("/?error=invalid_state", getPublicBaseUrl(request)),
       );
     }
 
@@ -44,7 +48,7 @@ export async function GET(request: NextRequest) {
 
     if (!clientId || !clientSecret || !redirectUri) {
       return NextResponse.redirect(
-        new URL("/?error=configuration_missing", request.url),
+        new URL("/?error=configuration_missing", getPublicBaseUrl(request)),
       );
     }
 
@@ -69,7 +73,7 @@ export async function GET(request: NextRequest) {
     if (!tokenResponse.ok) {
       console.error("Token exchange failed:", await tokenResponse.text());
       return NextResponse.redirect(
-        new URL("/?error=token_exchange_failed", request.url),
+        new URL("/?error=token_exchange_failed", getPublicBaseUrl(request)),
       );
     }
 
@@ -77,12 +81,17 @@ export async function GET(request: NextRequest) {
 
     if (tokenData.error) {
       return NextResponse.redirect(
-        new URL(`/?error=${encodeURIComponent(tokenData.error)}`, request.url),
+        new URL(
+          `/?error=${encodeURIComponent(tokenData.error)}`,
+          getPublicBaseUrl(request),
+        ),
       );
     }
 
     // Create the success response
-    const response = NextResponse.redirect(new URL("/chat", request.url));
+    const response = NextResponse.redirect(
+      new URL("/chat", getPublicBaseUrl(request)),
+    );
 
     // Clear the state cookie as it's no longer needed
     response.cookies.set(GITHUB_AUTH_STATE_COOKIE, "", {
@@ -124,7 +133,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error("GitHub App callback error:", error);
     return NextResponse.redirect(
-      new URL("/?error=callback_failed", request.url),
+      new URL("/?error=callback_failed", getPublicBaseUrl(request)),
     );
   }
 }
