@@ -1,10 +1,7 @@
-import { Daytona, Sandbox, SandboxState } from "@daytonaio/sdk";
 import { createLogger, LogLevel } from "./logger.js";
 import { GraphConfig, TargetRepository } from "@openswe/shared/open-swe/types";
-import { DEFAULT_SANDBOX_CREATE_PARAMS } from "../constants.js";
 import { getGitHubTokensFromConfig } from "./github-tokens.js";
-import { cloneRepo } from "./github/git.js";
-import { FAILED_TO_GENERATE_TREE_MESSAGE, getCodebaseTree } from "./tree.js";
+import { FAILED_TO_GENERATE_TREE_MESSAGE } from "./tree.js";
 import { getExecutionMode } from "@openswe/shared/open-swe/local-mode";
 import {
   getKubernetesSandboxManager,
@@ -13,81 +10,76 @@ import {
 
 const logger = createLogger(LogLevel.INFO, "Sandbox");
 
-// Singleton instance of Daytona
-let daytonaInstance: Daytona | null = null;
-
 /**
- * Returns a shared Daytona instance
- */
-export function daytonaClient(): Daytona {
-  if (!daytonaInstance) {
-    daytonaInstance = new Daytona();
-  }
-  return daytonaInstance;
-}
-
-/**
- * Stops the sandbox. Either pass an existing sandbox client, or a sandbox session ID.
- * If no sandbox client is provided, the sandbox will be connected to.
- 
+ * Stops the sandbox.
  * @param sandboxSessionId The ID of the sandbox to stop.
- * @param sandbox The sandbox client to stop. If not provided, the sandbox will be connected to.
+ * @param config The graph config to determine execution mode.
  * @returns The sandbox session ID.
  */
-export async function stopSandbox(sandboxSessionId: string): Promise<string> {
-  const sandbox = await daytonaClient().get(sandboxSessionId);
-  if (
-    sandbox.state === SandboxState.STOPPED ||
-    sandbox.state === SandboxState.ARCHIVED
-  ) {
+export async function stopSandbox(
+  sandboxSessionId: string,
+  config?: GraphConfig,
+): Promise<string> {
+  const executionMode = getExecutionMode(config);
+
+  if (executionMode === "local") {
+    logger.info("Skipping stop sandbox in local mode");
     return sandboxSessionId;
-  } else if (sandbox.state === "started") {
-    await daytonaClient().stop(sandbox);
   }
 
-  return sandbox.id;
+  // Kubernetes mode
+  try {
+    const k8sManager = getKubernetesSandboxManager();
+    const sandbox = await k8sManager.get(sandboxSessionId);
+
+    if (sandbox.state === "stopped") {
+      return sandboxSessionId;
+    }
+
+    if (sandbox.state === "started") {
+      await k8sManager.stop(sandbox);
+    }
+
+    return sandbox.id;
+  } catch (error) {
+    logger.error("Failed to stop K8s sandbox", {
+      sandboxSessionId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return sandboxSessionId;
+  }
 }
 
 /**
  * Deletes the sandbox.
  * @param sandboxSessionId The ID of the sandbox to delete.
+ * @param config The graph config to determine execution mode.
  * @returns True if the sandbox was deleted, false if it failed to delete.
  */
 export async function deleteSandbox(
   sandboxSessionId: string,
+  config?: GraphConfig,
 ): Promise<boolean> {
+  const executionMode = getExecutionMode(config);
+
+  if (executionMode === "local") {
+    logger.info("Skipping delete sandbox in local mode");
+    return true;
+  }
+
+  // Kubernetes mode
   try {
-    const sandbox = await daytonaClient().get(sandboxSessionId);
-    await daytonaClient().delete(sandbox);
+    const k8sManager = getKubernetesSandboxManager();
+    const sandbox = await k8sManager.get(sandboxSessionId);
+    await k8sManager.delete(sandbox);
+    logger.info("K8s sandbox deleted successfully", { sandboxSessionId });
     return true;
   } catch (error) {
-    logger.error("Failed to delete sandbox", {
+    logger.error("Failed to delete K8s sandbox", {
       sandboxSessionId,
-      error,
+      error: error instanceof Error ? error.message : String(error),
     });
     return false;
-  }
-}
-
-async function createSandbox(attempt: number): Promise<Sandbox | null> {
-  try {
-    return await daytonaClient().create(DEFAULT_SANDBOX_CREATE_PARAMS, {
-      timeout: 100, // 100s timeout on creation.
-    });
-  } catch (e) {
-    logger.error("Failed to create sandbox", {
-      attempt,
-      ...(e instanceof Error
-        ? {
-            name: e.name,
-            message: e.message,
-            stack: e.stack,
-          }
-        : {
-            error: e,
-          }),
-    });
-    return null;
   }
 }
 
@@ -97,17 +89,20 @@ export async function getSandboxWithErrorHandling(
   branchName: string,
   config: GraphConfig,
 ): Promise<{
-  sandbox: Sandbox | K8sSandbox;
+  sandbox: K8sSandbox;
   codebaseTree: string | null;
   dependenciesInstalled: boolean | null;
 }> {
   const executionMode = getExecutionMode(config);
 
   if (executionMode === "local") {
+    // Return a mock sandbox for local mode
     const mockSandbox = {
       id: sandboxSessionId || "local-mock-sandbox",
       state: "started",
-    } as Sandbox;
+      podName: "local",
+      namespace: "local",
+    } as K8sSandbox;
 
     return {
       sandbox: mockSandbox,
@@ -116,91 +111,13 @@ export async function getSandboxWithErrorHandling(
     };
   }
 
-  // Kubernetes mode
-  if (executionMode === "kubernetes") {
-    return getSandboxWithErrorHandlingK8s(
-      sandboxSessionId,
-      targetRepository,
-      branchName,
-      config,
-    );
-  }
-  try {
-    if (!sandboxSessionId) {
-      throw new Error("No sandbox ID provided.");
-    }
-
-    logger.info("Getting sandbox.");
-    // Try to get existing sandbox
-    const sandbox = await daytonaClient().get(sandboxSessionId);
-
-    // Check sandbox state
-    const state = sandbox.state;
-
-    if (state === "started") {
-      return {
-        sandbox,
-        codebaseTree: null,
-        dependenciesInstalled: null,
-      };
-    }
-
-    if (state === "stopped" || state === "archived") {
-      await sandbox.start();
-      return {
-        sandbox,
-        codebaseTree: null,
-        dependenciesInstalled: null,
-      };
-    }
-
-    // For any other state, recreate sandbox
-    throw new Error(`Sandbox in unrecoverable state: ${state}`);
-  } catch (error) {
-    // Recreate sandbox if any step fails
-    logger.info("Recreating sandbox due to error or unrecoverable state", {
-      error,
-    });
-
-    let sandbox: Sandbox | null = null;
-    let numSandboxCreateAttempts = 0;
-    while (!sandbox && numSandboxCreateAttempts < 3) {
-      sandbox = await createSandbox(numSandboxCreateAttempts);
-      if (!sandbox) {
-        numSandboxCreateAttempts++;
-      }
-    }
-
-    if (!sandbox) {
-      throw new Error("Failed to create sandbox after 3 attempts");
-    }
-
-    const { githubInstallationToken } = getGitHubTokensFromConfig(config);
-
-    // Clone repository
-    await cloneRepo(sandbox, targetRepository, {
-      githubInstallationToken,
-      stateBranchName: branchName,
-    });
-
-    // Get codebase tree
-    const codebaseTree = await getCodebaseTree(
-      config,
-      sandbox.id,
-      targetRepository,
-    );
-    const codebaseTreeToReturn =
-      codebaseTree === FAILED_TO_GENERATE_TREE_MESSAGE ? null : codebaseTree;
-
-    logger.info("Sandbox created successfully", {
-      sandboxId: sandbox.id,
-    });
-    return {
-      sandbox,
-      codebaseTree: codebaseTreeToReturn,
-      dependenciesInstalled: false,
-    };
-  }
+  // Kubernetes mode (default)
+  return getSandboxWithErrorHandlingK8s(
+    sandboxSessionId,
+    targetRepository,
+    branchName,
+    config,
+  );
 }
 
 /**
@@ -217,7 +134,16 @@ async function getSandboxWithErrorHandlingK8s(
   dependenciesInstalled: boolean | null;
 }> {
   const k8sManager = getKubernetesSandboxManager();
-  const { githubInstallationToken } = getGitHubTokensFromConfig(config);
+
+  // Get GitHub token if available
+  let githubInstallationToken: string | undefined;
+  try {
+    const tokens = getGitHubTokensFromConfig(config);
+    githubInstallationToken = tokens.githubInstallationToken;
+  } catch {
+    logger.info("GitHub tokens not available, will clone as public repo");
+    githubInstallationToken = undefined;
+  }
 
   try {
     if (sandboxSessionId) {
@@ -270,7 +196,7 @@ async function getSandboxWithErrorHandlingK8s(
     branchName || targetRepository.branch || "main",
     undefined,
     "git",
-    githubInstallationToken,
+    githubInstallationToken || "",
   );
 
   // Get codebase tree

@@ -47,6 +47,7 @@ export function createWriteDefaultTsConfigTool(
           command: `echo '${JSON.stringify(DEFAULT_TS_CONFIG)}' > ${tsConfigFileName}`,
           workdir,
           timeout: TIMEOUT_SEC,
+          sandboxSessionId: state.sandboxSessionId,
         });
         if (response.exitCode !== 0) {
           throw new Error(

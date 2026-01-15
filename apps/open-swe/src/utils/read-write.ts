@@ -1,4 +1,3 @@
-import { Sandbox } from "@daytonaio/sdk";
 import { createLogger, LogLevel } from "./logger.js";
 import { getSandboxErrorFields } from "./sandbox-error-fields.js";
 import { traceable } from "langsmith/traceable";
@@ -15,7 +14,7 @@ import { v4 as uuidv4 } from "uuid";
 const logger = createLogger(LogLevel.INFO, "ReadWriteUtil");
 
 async function handleCreateFile(
-  sandbox: Sandbox | null,
+  sandboxSessionId: string | undefined,
   filePath: string,
   config: GraphConfig,
   args?: {
@@ -31,7 +30,7 @@ async function handleCreateFile(
     const touchOutput = await executor.executeCommand({
       command: `touch "${filePath}"`,
       workdir: args?.workDir,
-      sandbox: sandbox ?? undefined,
+      sandboxSessionId,
     });
     return touchOutput;
   } catch (e) {
@@ -49,7 +48,7 @@ async function handleCreateFile(
 }
 
 async function readFileFunc(inputs: {
-  sandbox: Sandbox | null;
+  sandboxSessionId?: string;
   filePath: string;
   workDir?: string;
   config: GraphConfig;
@@ -57,7 +56,7 @@ async function readFileFunc(inputs: {
   success: boolean;
   output: string;
 }> {
-  const { sandbox, filePath, workDir, config } = inputs;
+  const { sandboxSessionId, filePath, workDir, config } = inputs;
 
   if (isLocalMode(config)) {
     return readFileLocal(filePath, workDir);
@@ -69,7 +68,7 @@ async function readFileFunc(inputs: {
     const readOutput = await executor.executeCommand({
       command: `cat "${filePath}"`,
       workdir: workDir,
-      sandbox: sandbox ?? undefined,
+      sandboxSessionId,
     });
 
     if (readOutput.exitCode !== 0) {
@@ -91,10 +90,15 @@ async function readFileFunc(inputs: {
         // Local mode: use handleCreateFileLocal
         createOutput = await handleCreateFileLocal(filePath, workDir);
       } else {
-        // Sandbox mode: use handleCreateFile
-        createOutput = await handleCreateFile(sandbox, filePath, config, {
-          workDir,
-        });
+        // Kubernetes mode: use handleCreateFile with sandboxSessionId
+        createOutput = await handleCreateFile(
+          sandboxSessionId,
+          filePath,
+          config,
+          {
+            workDir,
+          },
+        );
       }
       if (createOutput.exitCode !== 0) {
         return {
@@ -139,13 +143,17 @@ async function readFileFunc(inputs: {
 export const readFile = traceable(readFileFunc, {
   name: "read_file",
   processInputs: (inputs) => {
-    const { sandbox: _sandbox, config: _config, ...rest } = inputs;
+    const {
+      sandboxSessionId: _sandboxSessionId,
+      config: _config,
+      ...rest
+    } = inputs;
     return rest;
   },
 });
 
 async function writeFileFunc(inputs: {
-  sandbox: Sandbox | null;
+  sandboxSessionId?: string;
   filePath: string;
   content: string;
   workDir?: string;
@@ -154,15 +162,15 @@ async function writeFileFunc(inputs: {
   success: boolean;
   output: string;
 }> {
-  const { sandbox, filePath, content, workDir, config } = inputs;
+  const { sandboxSessionId, filePath, content, workDir, config } = inputs;
 
   // Check if we're in local mode
   if (config && isLocalMode(config)) {
     return writeFileLocal(filePath, content, workDir);
   }
 
-  if (!sandbox) {
-    throw new Error("Sandbox is required when not in local mode");
+  if (!sandboxSessionId && config) {
+    throw new Error("sandboxSessionId is required when not in local mode");
   }
 
   try {
@@ -174,7 +182,7 @@ ${delimiter}`;
     const writeOutput = await executor.executeCommand({
       command: writeCommand,
       workdir: workDir,
-      sandbox: sandbox ?? undefined,
+      sandboxSessionId,
     });
 
     if (writeOutput.exitCode !== 0) {
@@ -217,7 +225,11 @@ ${delimiter}`;
 export const writeFile = traceable(writeFileFunc, {
   name: "write_file",
   processInputs: (inputs) => {
-    const { sandbox: _sandbox, config: _config, ...rest } = inputs;
+    const {
+      sandboxSessionId: _sandboxSessionId,
+      config: _config,
+      ...rest
+    } = inputs;
     return rest;
   },
 });

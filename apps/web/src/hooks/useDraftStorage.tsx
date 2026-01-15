@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { debounce } from "lodash";
 
 const DRAFT_STORAGE_KEY = "terminal-input-draft";
@@ -72,13 +72,21 @@ export const useDraftStorage = (): UseDraftStorageReturn => {
   const [message, setMessageState] = useState("");
   const hasLoadedInitialDraft = useRef(false);
 
-  // Debounced auto-save function
-  const debouncedSave = useCallback(
-    debounce((content: string) => {
-      saveDraftToLocalStorage(content);
-    }, 500),
+  // Debounced auto-save function - use useMemo to properly memoize the debounced function
+  const debouncedSave = useMemo(
+    () =>
+      debounce((content: string) => {
+        saveDraftToLocalStorage(content);
+      }, 500),
     [],
   );
+
+  // Cleanup debounced function on unmount
+  useEffect(() => {
+    return () => {
+      debouncedSave.cancel();
+    };
+  }, [debouncedSave]);
 
   // Load initial draft on mount
   useEffect(() => {

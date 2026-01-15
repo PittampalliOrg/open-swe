@@ -205,7 +205,11 @@ export async function takeActions(
     const repoPath = isLocalMode(config)
       ? getLocalWorkingDirectory()
       : getRepoAbsolutePath(state.targetRepository);
-    const changedFiles = await getChangedFilesStatus(repoPath, sandbox, config);
+    const changedFiles = await getChangedFilesStatus(
+      repoPath,
+      state.sandboxSessionId,
+      config,
+    );
     if (changedFiles?.length > 0) {
       logger.warn(
         "Changes found in the codebase after taking action. Reverting.",
@@ -213,7 +217,7 @@ export async function takeActions(
           changedFiles,
         },
       );
-      await stashAndClearChanges(repoPath, sandbox);
+      await stashAndClearChanges(repoPath, state.sandboxSessionId, config);
 
       // Rewrite the tool call contents to include a changed files warning.
       toolCallResults = toolCallResults.map(

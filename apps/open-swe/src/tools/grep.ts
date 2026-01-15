@@ -40,6 +40,7 @@ export function createGrepTool(
           command: wrapScript(command.join(" ")),
           workdir: workDir,
           timeout: TIMEOUT_SEC,
+          sandboxSessionId: state.sandboxSessionId,
         });
 
         let successResult = response.result;

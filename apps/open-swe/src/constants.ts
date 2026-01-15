@@ -1,12 +1,3 @@
-import { DAYTONA_SNAPSHOT_NAME } from "@openswe/shared/constants";
-import { CreateSandboxFromSnapshotParams } from "@daytonaio/sdk";
-
-export const DEFAULT_SANDBOX_CREATE_PARAMS: CreateSandboxFromSnapshotParams = {
-  user: "daytona",
-  snapshot: DAYTONA_SNAPSHOT_NAME,
-  autoDeleteInterval: 15, // delete after 15 minutes
-};
-
 export const LANGGRAPH_USER_PERMISSIONS = [
   "threads:create",
   "threads:create_run",

@@ -15,6 +15,13 @@ const SANDBOX_NAMESPACE =
 const WORKSPACE_PATH = "/workspace";
 const CONTAINER_NAME = "sandbox";
 
+// Agent-Sandbox CRD API details
+const SANDBOX_GROUP = "extensions.agents.x-k8s.io";
+const SANDBOX_VERSION = "v1alpha1";
+const SANDBOX_CLAIM_PLURAL = "sandboxclaims";
+const SANDBOX_TEMPLATE_NAME =
+  process.env.OPEN_SWE_SANDBOX_TEMPLATE || "open-swe-dev";
+
 export type K8sSandboxState =
   | "pending"
   | "started"
@@ -48,11 +55,13 @@ export interface K8sSandbox {
 export class KubernetesSandboxManager {
   private kc: k8s.KubeConfig;
   private coreApi: k8s.CoreV1Api;
+  private customObjectsApi: k8s.CustomObjectsApi;
 
   constructor() {
     this.kc = new k8s.KubeConfig();
     this.kc.loadFromDefault();
     this.coreApi = this.kc.makeApiClient(k8s.CoreV1Api);
+    this.customObjectsApi = this.kc.makeApiClient(k8s.CustomObjectsApi);
   }
 
   async create(
@@ -60,40 +69,132 @@ export class KubernetesSandboxManager {
     options?: { timeout?: number },
   ): Promise<K8sSandbox> {
     const sessionId = this.generateSessionId();
-    const podName = `sandbox-${sessionId}`;
+    const claimName = `sandbox-${sessionId}`;
     const timeout = options?.timeout || 120;
 
-    logger.info("Creating sandbox pod", {
+    logger.info("Creating SandboxClaim", {
       sessionId,
-      podName,
+      claimName,
       namespace: SANDBOX_NAMESPACE,
+      template: SANDBOX_TEMPLATE_NAME,
     });
 
-    // Create the pod
-    await this.createSandboxPod(podName, sessionId, params?.autoDeleteInterval);
+    // Create a SandboxClaim CR - the controller will bind it to a warm pool pod
+    await this.createSandboxClaim(
+      claimName,
+      sessionId,
+      params?.autoDeleteInterval,
+    );
 
-    // Wait for pod to be ready
+    // Wait for the claim to be bound to a pod
+    const podName = await this.waitForClaimBound(claimName, timeout * 1000);
+
+    // Wait for the bound pod to be ready
     await this.waitForPodReady(podName, timeout * 1000);
 
-    logger.info("Sandbox pod created and ready", { podName, sessionId });
+    logger.info("Sandbox ready via SandboxClaim", {
+      claimName,
+      podName,
+      sessionId,
+    });
 
-    return this.buildSandboxInterface(sessionId, podName, "started");
+    return this.buildSandboxInterface(sessionId, podName, "started", claimName);
   }
 
   async get(sessionId: string): Promise<K8sSandbox> {
-    const podName = `sandbox-${sessionId}`;
+    const claimName = `sandbox-${sessionId}`;
 
     try {
-      const response = await this.coreApi.readNamespacedPod(
-        podName,
-        SANDBOX_NAMESPACE,
-      );
-      const state = this.mapPodPhase(response.body.status?.phase);
+      // First try to get the SandboxClaim
+      const claimResponse =
+        await this.customObjectsApi.getNamespacedCustomObject(
+          SANDBOX_GROUP,
+          SANDBOX_VERSION,
+          SANDBOX_NAMESPACE,
+          SANDBOX_CLAIM_PLURAL,
+          claimName,
+        );
 
-      return this.buildSandboxInterface(sessionId, podName, state);
+      const claim = claimResponse.body as Record<string, unknown>;
+      const claimStatus = claim.status as Record<string, unknown> | undefined;
+
+      // Check for Ready condition
+      const conditions = claimStatus?.conditions as
+        | Array<Record<string, unknown>>
+        | undefined;
+      const readyCondition = conditions?.find((c) => c.type === "Ready");
+
+      if (readyCondition?.status === "False") {
+        const message = readyCondition.message as string;
+        throw new Error(`Sandbox claim failed: ${message || "Unknown"}`);
+      }
+
+      // Get the Sandbox CR name from status.sandbox.Name
+      const sandboxInfo = claimStatus?.sandbox as
+        | Record<string, unknown>
+        | undefined;
+      const sandboxName = (sandboxInfo?.Name as string) || claimName;
+
+      // Get the Sandbox CR to find the pod selector
+      const sandboxResponse =
+        await this.customObjectsApi.getNamespacedCustomObject(
+          "agents.x-k8s.io",
+          SANDBOX_VERSION,
+          SANDBOX_NAMESPACE,
+          "sandboxes",
+          sandboxName,
+        );
+
+      const sandbox = sandboxResponse.body as Record<string, unknown>;
+      const sandboxStatus = sandbox.status as
+        | Record<string, unknown>
+        | undefined;
+      const selector = sandboxStatus?.selector as string;
+
+      if (!selector) {
+        throw new Error(`Sandbox ${sandboxName} has no pod selector`);
+      }
+
+      // Find the pod with this selector
+      const [key, value] = selector.split("=");
+      const podsResponse = await this.coreApi.listNamespacedPod(
+        SANDBOX_NAMESPACE,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        `${key}=${value}`,
+      );
+
+      const pods = podsResponse.body.items;
+      if (pods.length === 0) {
+        throw new Error(`No pod found for sandbox ${sandboxName}`);
+      }
+
+      const podName = pods[0].metadata?.name;
+      if (!podName) {
+        throw new Error(`Pod for sandbox ${sandboxName} has no name`);
+      }
+
+      const state = this.mapPodPhase(pods[0].status?.phase);
+      return this.buildSandboxInterface(sessionId, podName, state, claimName);
     } catch (error) {
       if ((error as k8s.HttpError).statusCode === 404) {
-        throw new Error(`Sandbox not found: ${sessionId}`);
+        // Fall back to direct pod lookup for backward compatibility
+        const podName = `sandbox-${sessionId}`;
+        try {
+          const response = await this.coreApi.readNamespacedPod(
+            podName,
+            SANDBOX_NAMESPACE,
+          );
+          const state = this.mapPodPhase(response.body.status?.phase);
+          return this.buildSandboxInterface(sessionId, podName, state);
+        } catch (podError) {
+          if ((podError as k8s.HttpError).statusCode === 404) {
+            throw new Error(`Sandbox not found: ${sessionId}`);
+          }
+          throw podError;
+        }
       }
       throw error;
     }
@@ -111,11 +212,39 @@ export class KubernetesSandboxManager {
   }
 
   async delete(sandbox: K8sSandbox): Promise<void> {
-    logger.info("Deleting sandbox pod", {
+    const claimName = (sandbox as K8sSandbox & { claimName?: string })
+      .claimName;
+    logger.info("Deleting sandbox", {
       sandboxId: sandbox.id,
       podName: sandbox.podName,
+      claimName,
     });
 
+    // Clear executor cache first
+    clearKubernetesExecutorCache(sandbox.podName);
+
+    // If we have a claim name, delete the SandboxClaim (controller handles pod cleanup)
+    if (claimName) {
+      try {
+        await this.customObjectsApi.deleteNamespacedCustomObject(
+          SANDBOX_GROUP,
+          SANDBOX_VERSION,
+          sandbox.namespace,
+          SANDBOX_CLAIM_PLURAL,
+          claimName,
+        );
+        logger.info("SandboxClaim deleted", { claimName });
+        return;
+      } catch (error) {
+        if ((error as k8s.HttpError).statusCode === 404) {
+          logger.warn("SandboxClaim already deleted", { claimName });
+        } else {
+          throw error;
+        }
+      }
+    }
+
+    // Fall back to direct pod deletion for backward compatibility
     try {
       await this.coreApi.deleteNamespacedPod(
         sandbox.podName,
@@ -124,8 +253,7 @@ export class KubernetesSandboxManager {
         undefined,
         0, // Grace period
       );
-      clearKubernetesExecutorCache(sandbox.podName);
-      logger.info("Sandbox pod deleted", { podName: sandbox.podName });
+      logger.info("Sandbox pod deleted directly", { podName: sandbox.podName });
     } catch (error) {
       if ((error as k8s.HttpError).statusCode === 404) {
         logger.warn("Sandbox pod already deleted", {
@@ -141,6 +269,7 @@ export class KubernetesSandboxManager {
     sessionId: string,
     podName: string,
     state: K8sSandboxState,
+    claimName?: string,
   ): K8sSandbox {
     const config: K8sSandboxConfig = {
       namespace: SANDBOX_NAMESPACE,
@@ -152,11 +281,12 @@ export class KubernetesSandboxManager {
     const executor = getKubernetesShellExecutor(config);
     const gitOps = new KubernetesGitOperations(config);
 
-    return {
+    const sandbox: K8sSandbox & { claimName?: string } = {
       id: sessionId,
       namespace: SANDBOX_NAMESPACE,
       podName,
       state,
+      claimName, // Store for deletion
       process: {
         executeCommand: async (
           command: string,
@@ -174,20 +304,24 @@ export class KubernetesSandboxManager {
         logger.info("Sandbox start called (no-op for K8s)", { podName });
       },
     };
+
+    return sandbox;
   }
 
-  private async createSandboxPod(
-    podName: string,
+  private async createSandboxClaim(
+    claimName: string,
     sessionId: string,
     autoDeleteInterval?: number,
-  ): Promise<k8s.V1Pod> {
-    const ttlSeconds = autoDeleteInterval ? autoDeleteInterval * 60 : 30 * 60; // Default 30 minutes
+  ): Promise<void> {
+    const timeoutOverride = autoDeleteInterval
+      ? `${autoDeleteInterval}m`
+      : undefined;
 
-    const pod: k8s.V1Pod = {
-      apiVersion: "v1",
-      kind: "Pod",
+    const sandboxClaim = {
+      apiVersion: `${SANDBOX_GROUP}/${SANDBOX_VERSION}`,
+      kind: "SandboxClaim",
       metadata: {
-        name: podName,
+        name: claimName,
         namespace: SANDBOX_NAMESPACE,
         labels: {
           "app.kubernetes.io/name": "open-swe-sandbox",
@@ -197,64 +331,150 @@ export class KubernetesSandboxManager {
         },
         annotations: {
           "open-swe/created-at": new Date().toISOString(),
-          "open-swe/ttl-seconds": String(ttlSeconds),
         },
       },
       spec: {
-        activeDeadlineSeconds: ttlSeconds,
-        containers: [
-          {
-            name: CONTAINER_NAME,
-            image: "python:3.11-slim-bookworm",
-            command: [
-              "/bin/sh",
-              "-c",
-              `
-              # Install common development tools
-              apt-get update && apt-get install -y --no-install-recommends \
-                git \
-                curl \
-                wget \
-                build-essential \
-                && rm -rf /var/lib/apt/lists/*
-              # Configure git
-              git config --global user.email "open-swe@users.noreply.github.com"
-              git config --global user.name "open-swe[bot]"
-              git config --global init.defaultBranch main
-              # Keep container running
-              echo "Sandbox ready"
-              tail -f /dev/null
-            `,
-            ],
-            workingDir: WORKSPACE_PATH,
-            resources: {
-              requests: { cpu: "500m", memory: "1Gi" },
-              limits: { cpu: "2", memory: "4Gi" },
-            },
-            securityContext: {
-              runAsNonRoot: false, // Need root for apt-get
-              allowPrivilegeEscalation: false,
-            },
-            volumeMounts: [
-              { name: "workspace", mountPath: WORKSPACE_PATH },
-              { name: "tmp", mountPath: "/tmp" },
-            ],
-          },
-        ],
-        volumes: [
-          { name: "workspace", emptyDir: { sizeLimit: "10Gi" } },
-          { name: "tmp", emptyDir: { sizeLimit: "1Gi" } },
-        ],
-        restartPolicy: "Never",
-        terminationGracePeriodSeconds: 30,
+        sandboxTemplateRef: {
+          name: SANDBOX_TEMPLATE_NAME,
+          namespace: SANDBOX_NAMESPACE,
+        },
+        ...(timeoutOverride && { timeout: timeoutOverride }),
       },
     };
 
-    const response = await this.coreApi.createNamespacedPod(
+    await this.customObjectsApi.createNamespacedCustomObject(
+      SANDBOX_GROUP,
+      SANDBOX_VERSION,
       SANDBOX_NAMESPACE,
-      pod,
+      SANDBOX_CLAIM_PLURAL,
+      sandboxClaim,
     );
-    return response.body;
+
+    logger.info("SandboxClaim created", {
+      claimName,
+      template: SANDBOX_TEMPLATE_NAME,
+    });
+  }
+
+  private async waitForClaimBound(
+    claimName: string,
+    timeoutMs = 120000,
+  ): Promise<string> {
+    const startTime = Date.now();
+    const pollInterval = 1000;
+
+    while (Date.now() - startTime < timeoutMs) {
+      try {
+        // Check the SandboxClaim status
+        const claimResponse =
+          await this.customObjectsApi.getNamespacedCustomObject(
+            SANDBOX_GROUP,
+            SANDBOX_VERSION,
+            SANDBOX_NAMESPACE,
+            SANDBOX_CLAIM_PLURAL,
+            claimName,
+          );
+
+        const claim = claimResponse.body as Record<string, unknown>;
+        const claimStatus = claim.status as Record<string, unknown> | undefined;
+
+        // Check for Ready condition
+        const conditions = claimStatus?.conditions as
+          | Array<Record<string, unknown>>
+          | undefined;
+        const readyCondition = conditions?.find((c) => c.type === "Ready");
+        const isReady = readyCondition?.status === "True";
+
+        logger.debug("SandboxClaim status", {
+          claimName,
+          isReady,
+          sandbox: claimStatus?.sandbox,
+        });
+
+        if (isReady) {
+          // Get the Sandbox CR name from status.sandbox.Name
+          const sandboxInfo = claimStatus?.sandbox as
+            | Record<string, unknown>
+            | undefined;
+          const sandboxName = (sandboxInfo?.Name as string) || claimName;
+
+          // Get the Sandbox CR to find the pod selector
+          const sandboxResponse =
+            await this.customObjectsApi.getNamespacedCustomObject(
+              "agents.x-k8s.io", // Sandbox uses different group
+              SANDBOX_VERSION,
+              SANDBOX_NAMESPACE,
+              "sandboxes",
+              sandboxName,
+            );
+
+          const sandbox = sandboxResponse.body as Record<string, unknown>;
+          const sandboxStatus = sandbox.status as
+            | Record<string, unknown>
+            | undefined;
+          const selector = sandboxStatus?.selector as string;
+
+          if (selector) {
+            // Find the pod with this selector
+            const [key, value] = selector.split("=");
+            const podsResponse = await this.coreApi.listNamespacedPod(
+              SANDBOX_NAMESPACE,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              `${key}=${value}`,
+            );
+
+            const pods = podsResponse.body.items;
+            if (pods.length > 0) {
+              const podName = pods[0].metadata?.name;
+              if (podName) {
+                logger.info("SandboxClaim bound to pod", {
+                  claimName,
+                  sandboxName,
+                  podName,
+                });
+                return podName;
+              }
+            }
+          }
+        }
+
+        // Check for permanent failures (not transitional "not ready" states)
+        // The controller sets status=False with various messages:
+        // - "Sandbox is not ready" = transitional, keep waiting
+        // - Other reasons = permanent failure, throw error
+        const failedCondition = conditions?.find(
+          (c) => c.type === "Ready" && c.status === "False",
+        );
+        if (failedCondition) {
+          const message = failedCondition.message as string;
+          const reason = failedCondition.reason as string;
+          // Only fail on permanent errors, not transitional states
+          const isTransitional =
+            message === "Sandbox is not ready" ||
+            reason === "SandboxNotReady" ||
+            reason === "WaitingForWarmPool";
+          if (!isTransitional) {
+            throw new Error(
+              `SandboxClaim failed: ${message || "Unknown error"}`,
+            );
+          }
+        }
+      } catch (error) {
+        if ((error as k8s.HttpError).statusCode !== 404) {
+          throw error;
+        }
+        // Resources not found yet, keep waiting
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, pollInterval));
+    }
+
+    throw new Error(
+      `SandboxClaim ${claimName} did not become bound within ${timeoutMs}ms`,
+    );
   }
 
   private async waitForPodReady(

@@ -1,4 +1,4 @@
-import { Sandbox } from "@daytonaio/sdk";
+import { K8sSandbox } from "./kubernetes-sandbox.js";
 import { createLogger, LogLevel } from "./logger.js";
 import { TIMEOUT_SEC } from "@openswe/shared/constants";
 
@@ -12,7 +12,7 @@ const RUN_PIP_IN_VENV = `${VENV_PATH}/bin/pip`;
  * Setup Python environment with requirements.txt + ruff + mypy
  */
 export async function setupEnv(
-  sandbox: Sandbox,
+  sandbox: K8sSandbox,
   absoluteRepoDir: string,
 ): Promise<boolean> {
   logger.info("Setting up Python environment...");

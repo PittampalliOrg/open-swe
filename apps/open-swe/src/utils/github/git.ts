@@ -8,7 +8,7 @@ import {
 import { TIMEOUT_SEC } from "@openswe/shared/constants";
 import { getSandboxErrorFields } from "../sandbox-error-fields.js";
 import { getRepoAbsolutePath } from "@openswe/shared/git";
-import { ExecuteResponse } from "@daytonaio/sdk/src/types/ExecuteResponse.js";
+import { LocalExecuteResponse } from "../shell-executor/types.js";
 import { withRetry } from "../retry.js";
 import {
   addPullRequestNumberToActiveTask,
@@ -43,7 +43,7 @@ export function parseGitStatusOutput(gitStatusOutput: string): string[] {
  */
 async function getValidFilesToCommit(
   absoluteRepoDir: string,
-  sandbox: AnySandbox,
+  sandboxSessionId: string | undefined,
   config: GraphConfig,
   excludePatterns: string[] = DEFAULT_EXCLUDED_PATTERNS,
 ): Promise<string[]> {
@@ -53,7 +53,7 @@ async function getValidFilesToCommit(
     command: "git status --porcelain",
     workdir: absoluteRepoDir,
     timeout: TIMEOUT_SEC,
-    sandbox,
+    sandboxSessionId,
   });
 
   if (gitStatusOutput.exitCode !== 0) {
@@ -124,7 +124,7 @@ export function getBranchName(configOrThreadId: GraphConfig | string): string {
 
 export async function getChangedFilesStatus(
   absoluteRepoDir: string,
-  sandbox: AnySandbox,
+  sandboxSessionId: string | undefined,
   config: GraphConfig,
 ): Promise<string[]> {
   // Use unified shell executor
@@ -133,7 +133,7 @@ export async function getChangedFilesStatus(
     command: "git status --porcelain",
     workdir: absoluteRepoDir,
     timeout: TIMEOUT_SEC,
-    sandbox,
+    sandboxSessionId,
   });
 
   if (gitStatusOutput.exitCode !== 0) {
@@ -148,9 +148,9 @@ export async function getChangedFilesStatus(
 
 export async function stashAndClearChanges(
   absoluteRepoDir: string,
-  sandbox: AnySandbox | null,
+  sandboxSessionId: string | undefined,
   config?: GraphConfig,
-): Promise<ExecuteResponse | false> {
+): Promise<LocalExecuteResponse | false> {
   // In local mode, we don't want to stash and clear changes
   if (config && isLocalMode(config)) {
     logger.info("Skipping stash and clear changes in local mode");
@@ -167,7 +167,7 @@ export async function stashAndClearChanges(
       command: "git add -A && git stash && git reset --hard",
       workdir: absoluteRepoDir,
       timeout: TIMEOUT_SEC,
-      sandbox: sandbox || undefined,
+      sandboxSessionId,
     });
 
     if (gitStashOutput.exitCode !== 0) {
@@ -220,7 +220,7 @@ export async function checkoutBranchAndCommit(
   // Validate and filter files before committing
   const validFiles = await getValidFilesToCommit(
     absoluteRepoDir,
-    sandbox,
+    sandbox.id,
     config,
   );
 

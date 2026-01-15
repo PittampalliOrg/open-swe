@@ -6,8 +6,6 @@ import { fixGitPatch } from "../utils/diff.js";
 import { createLogger, LogLevel } from "../utils/logger.js";
 import { createApplyPatchToolFields } from "@openswe/shared/open-swe/tools";
 import { getRepoAbsolutePath } from "@openswe/shared/git";
-import { getSandboxSessionOrThrow } from "./utils/get-sandbox-id.js";
-import { Sandbox } from "@daytonaio/sdk";
 import {
   isLocalMode,
   getLocalWorkingDirectory,
@@ -25,14 +23,14 @@ const logger = createLogger(LogLevel.INFO, "ApplyPatchTool");
 
 /**
  * Attempts to apply a patch using Git CLI
- * @param sandbox The sandbox session (optional in local mode)
+ * @param sandboxSessionId The sandbox session ID (for Kubernetes mode)
  * @param workDir The working directory
  * @param diffContent The diff content
  * @param config The graph config to determine if in local mode
  * @returns Object with success status and output or error message
  */
 async function applyPatchWithGit(
-  sandbox: Sandbox | null,
+  sandboxSessionId: string | undefined,
   workDir: string,
   diffContent: string,
   config: GraphConfig,
@@ -49,7 +47,7 @@ async function applyPatchWithGit(
       command: `cat > "${tempPatchFile}" << 'EOF'\n${diffContent}\nEOF`,
       workdir: workDir,
       timeout: 10, // 10 seconds timeout for file creation
-      sandbox: sandbox || undefined,
+      sandboxSessionId,
     });
 
     if (createFileResponse.exitCode !== 0) {
@@ -64,7 +62,7 @@ async function applyPatchWithGit(
       command: `git apply --verbose "${tempPatchFile}"`,
       workdir: workDir,
       timeout: 30,
-      sandbox: sandbox || undefined,
+      sandboxSessionId,
     });
 
     if (response.exitCode !== 0) {
@@ -94,7 +92,7 @@ async function applyPatchWithGit(
         command: `rm -f "${tempPatchFile}"`,
         workdir: workDir,
         timeout: 5, // 5 seconds timeout for cleanup
-        sandbox: sandbox || undefined,
+        sandboxSessionId,
       });
     } catch (cleanupError) {
       logger.warn(`Failed to clean up temp patch file: ${tempPatchFile}`, {
@@ -112,14 +110,11 @@ export function createApplyPatchTool(state: GraphState, config: GraphConfig) {
         ? getLocalWorkingDirectory()
         : getRepoAbsolutePath(state.targetRepository);
 
-      // Get sandbox for sandbox mode (will be undefined for local mode)
-      const sandbox = isLocalMode(config)
-        ? null
-        : await getSandboxSessionOrThrow(input);
+      const { sandboxSessionId } = state;
 
       // Read the file using unified readFile function
       const readFileResult = await readFile({
-        sandbox,
+        sandboxSessionId,
         filePath: file_path,
         workDir,
         config,
@@ -131,14 +126,19 @@ export function createApplyPatchTool(state: GraphState, config: GraphConfig) {
 
       // Apply the patch using Git CLI for better error messages
       logger.info(`Attempting to apply patch to ${file_path} using Git CLI`);
-      const gitResult = await applyPatchWithGit(sandbox, workDir, diff, config);
+      const gitResult = await applyPatchWithGit(
+        sandboxSessionId,
+        workDir,
+        diff,
+        config,
+      );
 
       const readFileOutput = readFileResult.output;
 
       // If Git successfully applied the patch, read the updated file and return success
       if (gitResult.success) {
         const readUpdatedResult = await readFile({
-          sandbox,
+          sandboxSessionId,
           filePath: file_path,
           workDir,
           config,
@@ -214,7 +214,7 @@ export function createApplyPatchTool(state: GraphState, config: GraphConfig) {
 
       // Write the patched content using unified writeFile function
       const writeFileResult = await writeFile({
-        sandbox,
+        sandboxSessionId,
         filePath: file_path,
         content: patchedContent,
         workDir,

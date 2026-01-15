@@ -138,7 +138,7 @@ export async function generatePlan(
   let newSessionId: string | undefined;
   if (state.sandboxSessionId && !isLocalMode(config)) {
     // Stop before returning, as the next step will be to interrupt the graph.
-    newSessionId = await stopSandbox(state.sandboxSessionId);
+    newSessionId = await stopSandbox(state.sandboxSessionId, config);
   }
 
   const proposedPlanArgs = toolCall.args as z.infer<

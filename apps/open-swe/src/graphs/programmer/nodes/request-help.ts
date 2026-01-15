@@ -52,7 +52,7 @@ export async function requestHelp(
   }
   const sandboxSessionId = state.sandboxSessionId;
   if (sandboxSessionId) {
-    await stopSandbox(sandboxSessionId);
+    await stopSandbox(sandboxSessionId, config);
   }
 
   const toolCall = lastMessage.tool_calls[0];

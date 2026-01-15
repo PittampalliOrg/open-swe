@@ -1,4 +1,3 @@
-import { Sandbox } from "@daytonaio/sdk";
 import { GraphConfig } from "@openswe/shared/open-swe/types";
 import { TIMEOUT_SEC } from "@openswe/shared/constants";
 import {
@@ -13,12 +12,8 @@ import {
   K8sSandboxConfig,
 } from "./kubernetes-shell-executor.js";
 import { createLogger, LogLevel } from "../logger.js";
-import {
-  ExecuteCommandOptions,
-  LocalExecuteResponse,
-  AnySandbox,
-} from "./types.js";
-import { getSandboxSessionOrThrow } from "../../tools/utils/get-sandbox-id.js";
+import { getKubernetesSandboxManager } from "../kubernetes-sandbox.js";
+import { ExecuteCommandOptions, LocalExecuteResponse } from "./types.js";
 
 const logger = createLogger(LogLevel.INFO, "ShellExecutor");
 
@@ -49,7 +44,6 @@ export class ShellExecutor {
       workdir,
       env = {},
       timeout = TIMEOUT_SEC,
-      sandbox,
       sandboxSessionId,
     } = options;
 
@@ -68,20 +62,13 @@ export class ShellExecutor {
       case "local":
         return this.executeLocal(commandString, workdir, environment, timeout);
       case "kubernetes":
+      default:
+        // Kubernetes is the default mode for sandbox execution
         return this.executeKubernetes(
           commandString,
           workdir,
           environment,
           timeout,
-          sandboxSessionId,
-        );
-      default:
-        return this.executeSandbox(
-          commandString,
-          workdir,
-          environment,
-          timeout,
-          sandbox,
           sandboxSessionId,
         );
     }
@@ -123,12 +110,14 @@ export class ShellExecutor {
       );
     }
 
-    const namespace = process.env.OPEN_SWE_SANDBOX_NAMESPACE || "agent-sandbox";
-    const podName = `sandbox-${sandboxSessionId}`;
+    // Look up the actual pod name from the sandbox manager
+    // This handles both SandboxClaim (warm pool) and direct pod creation
+    const sandboxManager = getKubernetesSandboxManager();
+    const sandbox = await sandboxManager.get(sandboxSessionId);
 
     const k8sConfig: K8sSandboxConfig = {
-      namespace,
-      podName,
+      namespace: sandbox.namespace,
+      podName: sandbox.podName,
       containerName: "sandbox",
       workingDirectory: workdir || "/workspace",
     };
@@ -140,33 +129,6 @@ export class ShellExecutor {
       env,
       timeout,
     });
-  }
-
-  /**
-   * Execute command in sandbox
-   */
-  private async executeSandbox(
-    command: string,
-    workdir?: string,
-    env?: Record<string, string>,
-    timeout?: number,
-    sandbox?: AnySandbox,
-    sandboxSessionId?: string,
-  ): Promise<LocalExecuteResponse> {
-    // In Daytona mode, we expect a Daytona Sandbox
-    // If no sandbox provided, get it from session
-    const sandbox_ =
-      (sandbox as Sandbox | undefined) ??
-      (await getSandboxSessionOrThrow({
-        xSandboxSessionId: sandboxSessionId,
-      }));
-
-    return await sandbox_.process.executeCommand(
-      command,
-      workdir,
-      env,
-      timeout,
-    );
   }
 
   /**

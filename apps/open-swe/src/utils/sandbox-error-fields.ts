@@ -1,8 +1,8 @@
-import { ExecuteResponse } from "@daytonaio/sdk/src/types/ExecuteResponse.js";
+import { LocalExecuteResponse } from "./shell-executor/types.js";
 
 export function getSandboxErrorFields(
   error: unknown,
-): ExecuteResponse | undefined {
+): LocalExecuteResponse | undefined {
   if (
     !error ||
     typeof error !== "object" ||
@@ -15,5 +15,5 @@ export function getSandboxErrorFields(
     return undefined;
   }
 
-  return error as ExecuteResponse;
+  return error as LocalExecuteResponse;
 }

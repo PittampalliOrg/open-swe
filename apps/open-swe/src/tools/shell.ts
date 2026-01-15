@@ -25,6 +25,7 @@ export function createShellTool(
           workdir,
           timeout: timeout ?? TIMEOUT_SEC,
           env: DEFAULT_ENV,
+          sandboxSessionId: state.sandboxSessionId,
         });
 
         if (response.exitCode !== 0) {

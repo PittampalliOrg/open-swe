@@ -1,9 +1,16 @@
 import * as k8s from "@kubernetes/client-node";
-import { Writable, Readable } from "stream";
 import { LocalExecuteResponse } from "./types.js";
 import { createLogger, LogLevel } from "../logger.js";
+import * as fs from "fs";
+import WebSocket from "isomorphic-ws";
 
 const logger = createLogger(LogLevel.INFO, "KubernetesShellExecutor");
+
+// K8s exec WebSocket channels (v4.channel.k8s.io subprotocol)
+// Channel 0 is STDIN (not currently used as commands are one-shot)
+const CHANNEL_STDOUT = 1;
+const CHANNEL_STDERR = 2;
+const CHANNEL_ERROR = 3;
 
 export interface K8sSandboxConfig {
   namespace: string;
@@ -14,13 +21,11 @@ export interface K8sSandboxConfig {
 
 export class KubernetesShellExecutor {
   private kc: k8s.KubeConfig;
-  private exec: k8s.Exec;
   private config: K8sSandboxConfig;
 
   constructor(config: K8sSandboxConfig) {
     this.kc = new k8s.KubeConfig();
     this.kc.loadFromDefault();
-    this.exec = new k8s.Exec(this.kc);
     this.config = config;
     logger.info("KubernetesShellExecutor created", {
       namespace: config.namespace,
@@ -49,16 +54,35 @@ export class KubernetesShellExecutor {
       workdir: cwd,
     });
 
+    return this.executeWithWebSocket(fullCommand, timeout);
+  }
+
+  /**
+   * Execute command using raw WebSocket connection to K8s API
+   * This bypasses the @kubernetes/client-node Exec class which has issues
+   */
+  private async executeWithWebSocket(
+    command: string,
+    timeout: number,
+  ): Promise<LocalExecuteResponse> {
     return new Promise((resolve, reject) => {
       let stdout = "";
       let stderr = "";
+      let exitCode = 0;
       let timedOut = false;
+      let ws: WebSocket | null = null;
 
       const timeoutId = setTimeout(() => {
         timedOut = true;
-        logger.warn("Command timed out", { timeout, command });
+        logger.warn("Command timed out", {
+          timeout,
+          command: command.substring(0, 100),
+        });
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.close();
+        }
         resolve({
-          exitCode: 124, // Standard timeout exit code
+          exitCode: 124,
           result: `Command timed out after ${timeout}s`,
           artifacts: {
             stdout,
@@ -67,80 +91,114 @@ export class KubernetesShellExecutor {
         });
       }, timeout * 1000);
 
-      // Create writable streams to capture output
-      const stdoutStream = new Writable({
-        write(chunk, _encoding, callback) {
-          stdout += chunk.toString();
-          callback();
-        },
-      });
+      try {
+        const cluster = this.kc.getCurrentCluster();
+        if (!cluster) {
+          throw new Error("No cluster configuration found");
+        }
 
-      const stderrStream = new Writable({
-        write(chunk, _encoding, callback) {
-          stderr += chunk.toString();
-          callback();
-        },
-      });
+        // Read service account credentials
+        const token = fs.readFileSync(
+          "/var/run/secrets/kubernetes.io/serviceaccount/token",
+          "utf8",
+        );
+        const ca = fs.readFileSync(
+          "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt",
+        );
 
-      // Create a readable stream for stdin (empty for non-interactive commands)
-      const stdinStream = new Readable({
-        read() {
-          this.push(null);
-        },
-      });
+        // Build WebSocket URL for exec
+        const baseUrl = cluster.server.replace("https://", "wss://");
+        const cmdParts = ["sh", "-c", command];
+        const queryParams = new URLSearchParams();
+        cmdParts.forEach((part) => queryParams.append("command", part));
+        queryParams.append("container", this.config.containerName);
+        queryParams.append("stdout", "true");
+        queryParams.append("stderr", "true");
 
-      this.exec
-        .exec(
-          this.config.namespace,
-          this.config.podName,
-          this.config.containerName,
-          ["sh", "-c", fullCommand],
-          stdoutStream,
-          stderrStream,
-          stdinStream,
-          false, // tty
-          (status: k8s.V1Status) => {
-            clearTimeout(timeoutId);
+        const execUrl = `${baseUrl}/api/v1/namespaces/${this.config.namespace}/pods/${this.config.podName}/exec?${queryParams.toString()}`;
 
-            if (timedOut) {
-              return; // Already resolved due to timeout
-            }
+        // Create WebSocket with K8s exec subprotocol
+        ws = new WebSocket(execUrl, ["v4.channel.k8s.io"], {
+          headers: { Authorization: `Bearer ${token}` },
+          ca: ca,
+          rejectUnauthorized: !cluster.skipTLSVerify,
+        });
 
-            const exitCode =
-              status.status === "Success"
-                ? 0
-                : parseInt(
-                    (status.details?.causes?.[0]?.message as string) || "1",
-                    10,
-                  );
+        ws.on("open", () => {
+          logger.debug("WebSocket connected for exec", {
+            podName: this.config.podName,
+          });
+        });
 
-            logger.debug("Command completed", {
-              exitCode,
-              stdoutLength: stdout.length,
-              stderrLength: stderr.length,
-            });
+        ws.on("message", (data: Buffer) => {
+          if (timedOut) return;
 
-            resolve({
-              exitCode,
-              result: stdout,
-              artifacts: { stdout, stderr },
-            });
-          },
-        )
-        .catch((error) => {
-          clearTimeout(timeoutId);
+          // First byte is the channel number
+          const channel = data[0];
+          const content = data.slice(1).toString();
 
-          if (timedOut) {
-            return; // Already resolved due to timeout
+          switch (channel) {
+            case CHANNEL_STDOUT:
+              stdout += content;
+              break;
+            case CHANNEL_STDERR:
+              stderr += content;
+              break;
+            case CHANNEL_ERROR:
+              // Error channel contains JSON status
+              try {
+                const status = JSON.parse(content);
+                if (status.status === "Success") {
+                  exitCode = 0;
+                } else if (status.status === "Failure") {
+                  // Extract exit code from status message
+                  const match = status.message?.match(/exit code (\d+)/);
+                  exitCode = match ? parseInt(match[1], 10) : 1;
+                }
+              } catch {
+                // If not JSON, treat as error text
+                stderr += content;
+              }
+              break;
           }
+        });
 
-          logger.error("Failed to execute command in K8s pod", {
-            error: error instanceof Error ? error.message : String(error),
+        ws.on("close", () => {
+          clearTimeout(timeoutId);
+          if (timedOut) return;
+
+          logger.debug("Command completed", {
+            exitCode,
+            stdoutLength: stdout.length,
+            stderrLength: stderr.length,
+          });
+
+          resolve({
+            exitCode,
+            result: stdout,
+            artifacts: { stdout, stderr },
+          });
+        });
+
+        ws.on("error", (error) => {
+          clearTimeout(timeoutId);
+          if (timedOut) return;
+
+          logger.error("WebSocket error during exec", {
+            error: error.message,
             podName: this.config.podName,
           });
 
           reject(error);
         });
+      } catch (error) {
+        clearTimeout(timeoutId);
+        logger.error("Failed to execute command in K8s pod", {
+          error: error instanceof Error ? error.message : String(error),
+          podName: this.config.podName,
+        });
+        reject(error);
+      }
     });
   }
 

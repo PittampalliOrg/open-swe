@@ -5,9 +5,7 @@ import { createLogger, LogLevel } from "../utils/logger.js";
 import { TIMEOUT_SEC } from "@openswe/shared/constants";
 import { createInstallDependenciesToolFields } from "@openswe/shared/open-swe/tools";
 import { getRepoAbsolutePath } from "@openswe/shared/git";
-import { getSandboxSessionOrThrow } from "./utils/get-sandbox-id.js";
 import { createShellExecutor } from "../utils/shell-executor/index.js";
-import { isLocalMode } from "@openswe/shared/open-swe/local-mode";
 
 const logger = createLogger(LogLevel.INFO, "InstallDependenciesTool");
 
@@ -33,15 +31,12 @@ export function createInstallDependenciesTool(
 
         // Use unified shell executor
         const executor = createShellExecutor(config);
-        const sandbox = isLocalMode(config)
-          ? undefined
-          : await getSandboxSessionOrThrow(input);
         const response = await executor.executeCommand({
           command,
           workdir: workdir,
           env: DEFAULT_ENV,
           timeout: TIMEOUT_SEC * 2.5, // add a 2.5 min timeout
-          sandbox,
+          sandboxSessionId: state.sandboxSessionId,
         });
 
         if (response.exitCode !== 0) {

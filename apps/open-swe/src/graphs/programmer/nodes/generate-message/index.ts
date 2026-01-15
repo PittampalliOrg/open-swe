@@ -352,7 +352,7 @@ export async function generateAction(
   let newSandboxSessionId: string | undefined;
   if (!hasToolCalls && state.sandboxSessionId) {
     logger.info("No tool calls found. Stopping sandbox...");
-    newSandboxSessionId = await stopSandbox(state.sandboxSessionId);
+    newSandboxSessionId = await stopSandbox(state.sandboxSessionId, config);
   }
 
   if (

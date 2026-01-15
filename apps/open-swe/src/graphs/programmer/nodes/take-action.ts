@@ -244,7 +244,11 @@ export async function takeAction(
 
   if (!isLocalMode(config)) {
     const repoPath = getRepoAbsolutePath(state.targetRepository);
-    const changedFiles = await getChangedFilesStatus(repoPath, sandbox, config);
+    const changedFiles = await getChangedFilesStatus(
+      repoPath,
+      state.sandboxSessionId,
+      config,
+    );
 
     if (changedFiles.length > 0) {
       logger.info(`Has ${changedFiles.length} changed files. Committing.`, {

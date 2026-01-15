@@ -122,7 +122,7 @@ export async function openPullRequest(
   );
   if (gitDiffRes.exitCode !== 0 || gitDiffRes.result.trim().length === 0) {
     // no changed files
-    const sandboxDeleted = await deleteSandbox(sandboxSessionId);
+    const sandboxDeleted = await deleteSandbox(sandboxSessionId, config);
     return {
       ...(sandboxDeleted && {
         sandboxSessionId: undefined,
@@ -134,7 +134,11 @@ export async function openPullRequest(
   let branchName = state.branchName;
   let updatedTaskPlan: TaskPlan | undefined;
 
-  const changedFiles = await getChangedFilesStatus(repoPath, sandbox, config);
+  const changedFiles = await getChangedFilesStatus(
+    repoPath,
+    sandboxSessionId,
+    config,
+  );
 
   if (changedFiles.length > 0) {
     logger.info(`Has ${changedFiles.length} changed files. Committing.`, {
@@ -239,7 +243,7 @@ export async function openPullRequest(
   let sandboxDeleted = false;
   if (pullRequest) {
     // Delete the sandbox.
-    sandboxDeleted = await deleteSandbox(sandboxSessionId);
+    sandboxDeleted = await deleteSandbox(sandboxSessionId, config);
   }
 
   const newMessages = [

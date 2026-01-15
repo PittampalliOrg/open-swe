@@ -1,5 +1,4 @@
 import { CustomRules } from "@openswe/shared/open-swe/types";
-import { Sandbox } from "@daytonaio/sdk";
 import { createLogger, LogLevel } from "./logger.js";
 import { getSandboxErrorFields } from "./sandbox-error-fields.js";
 import {
@@ -123,7 +122,7 @@ export function parseCustomRulesFromString(
 }
 
 export async function getCustomRules(
-  sandbox: Sandbox,
+  sandboxSessionId: string | undefined,
   rootDir: string,
   config: GraphConfig,
 ): Promise<CustomRules | undefined> {
@@ -138,7 +137,7 @@ export async function getCustomRules(
     const agentsMdRes = await executor.executeCommand({
       command: catAgentsMdFileCommand.join(" "),
       workdir: rootDir,
-      sandbox,
+      sandboxSessionId,
     });
     if (agentsMdRes.exitCode === 0 && agentsMdRes.result?.length > 0) {
       return parseCustomRulesFromString(agentsMdRes.result);
@@ -151,17 +150,17 @@ export async function getCustomRules(
       executor.executeCommand({
         command: catAgentMdFileCommand.join(" "),
         workdir: rootDir,
-        sandbox,
+        sandboxSessionId,
       }),
       executor.executeCommand({
         command: catClaudeMdFileCommand.join(" "),
         workdir: rootDir,
-        sandbox,
+        sandboxSessionId,
       }),
       executor.executeCommand({
         command: catCursorMdFileCommand.join(" "),
         workdir: rootDir,
-        sandbox,
+        sandboxSessionId,
       }),
     ]);
     if (agentMdRes.exitCode === 0 && agentMdRes.result?.length > 0) {
