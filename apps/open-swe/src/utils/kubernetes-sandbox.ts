@@ -65,7 +65,10 @@ export class KubernetesSandboxManager {
   }
 
   async create(
-    params?: { autoDeleteInterval?: number },
+    params?: {
+      autoDeleteInterval?: number;
+      envVars?: Record<string, string>;
+    },
     options?: { timeout?: number },
   ): Promise<K8sSandbox> {
     const sessionId = this.generateSessionId();
@@ -77,6 +80,7 @@ export class KubernetesSandboxManager {
       claimName,
       namespace: SANDBOX_NAMESPACE,
       template: SANDBOX_TEMPLATE_NAME,
+      hasEnvVars: !!params?.envVars && Object.keys(params.envVars).length > 0,
     });
 
     // Create a SandboxClaim CR - the controller will bind it to a warm pool pod
@@ -84,6 +88,7 @@ export class KubernetesSandboxManager {
       claimName,
       sessionId,
       params?.autoDeleteInterval,
+      params?.envVars,
     );
 
     // Wait for the claim to be bound to a pod
@@ -312,9 +317,28 @@ export class KubernetesSandboxManager {
     claimName: string,
     sessionId: string,
     autoDeleteInterval?: number,
+    envVars?: Record<string, string>,
   ): Promise<void> {
     const timeoutOverride = autoDeleteInterval
       ? `${autoDeleteInterval}m`
+      : undefined;
+
+    // Build environment variable overrides if provided
+    const hasEnvVars = envVars && Object.keys(envVars).length > 0;
+    const overrides = hasEnvVars
+      ? {
+          spec: {
+            containers: [
+              {
+                name: CONTAINER_NAME,
+                env: Object.entries(envVars).map(([name, value]) => ({
+                  name,
+                  value,
+                })),
+              },
+            ],
+          },
+        }
       : undefined;
 
     const sandboxClaim = {
@@ -339,6 +363,7 @@ export class KubernetesSandboxManager {
           namespace: SANDBOX_NAMESPACE,
         },
         ...(timeoutOverride && { timeout: timeoutOverride }),
+        ...(overrides && { overrides }),
       },
     };
 

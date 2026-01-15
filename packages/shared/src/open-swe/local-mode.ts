@@ -3,20 +3,26 @@ import { GraphConfig } from "@openswe/shared/open-swe/types";
 /**
  * Execution mode for the agent sandbox.
  * - 'local': Execute commands directly on the host filesystem
- * - 'daytona': Use Daytona cloud sandboxes
- * - 'kubernetes': Use Kubernetes pods for sandboxed execution
+ * - 'daytona': Use Daytona cloud sandboxes (deprecated)
+ * - 'kubernetes': Use Kubernetes pods with WebSocket exec
+ * - 'kubernetes-http': Use Kubernetes pods via sandbox-router HTTP API
  */
-export type ExecutionMode = "local" | "daytona" | "kubernetes";
+export type ExecutionMode =
+  | "local"
+  | "daytona"
+  | "kubernetes"
+  | "kubernetes-http";
 
 /**
  * Determines the execution mode based on environment and config.
- * Priority: explicit env var > in-cluster detection > local mode check > daytona
+ * Priority: explicit env var > in-cluster detection > local mode check > kubernetes
  */
 export function getExecutionMode(config?: GraphConfig): ExecutionMode {
   // Check for explicit execution mode environment variable
   const explicitMode = process.env.OPEN_SWE_EXECUTION_MODE;
   if (
     explicitMode === "kubernetes" ||
+    explicitMode === "kubernetes-http" ||
     explicitMode === "local" ||
     explicitMode === "daytona"
   ) {
@@ -25,6 +31,10 @@ export function getExecutionMode(config?: GraphConfig): ExecutionMode {
 
   // Auto-detect Kubernetes in-cluster environment
   if (process.env.KUBERNETES_SERVICE_HOST && !isLocalModeFromEnv()) {
+    // Use HTTP mode if sandbox router is available
+    if (process.env.SANDBOX_ROUTER_URL) {
+      return "kubernetes-http";
+    }
     return "kubernetes";
   }
 
@@ -33,8 +43,8 @@ export function getExecutionMode(config?: GraphConfig): ExecutionMode {
     return "local";
   }
 
-  // Default to Daytona
-  return "daytona";
+  // Default to Kubernetes (replacing Daytona)
+  return "kubernetes";
 }
 
 /**

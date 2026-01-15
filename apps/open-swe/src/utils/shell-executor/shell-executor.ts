@@ -11,6 +11,10 @@ import {
   getKubernetesShellExecutor,
   K8sSandboxConfig,
 } from "./kubernetes-shell-executor.js";
+import {
+  HttpShellExecutor,
+  DEFAULT_SANDBOX_ROUTER_URL,
+} from "./http-shell-executor.js";
 import { createLogger, LogLevel } from "../logger.js";
 import { getKubernetesSandboxManager } from "../kubernetes-sandbox.js";
 import { ExecuteCommandOptions, LocalExecuteResponse } from "./types.js";
@@ -61,9 +65,17 @@ export class ShellExecutor {
     switch (executionMode) {
       case "local":
         return this.executeLocal(commandString, workdir, environment, timeout);
+      case "kubernetes-http":
+        return this.executeKubernetesHttp(
+          commandString,
+          workdir,
+          environment,
+          timeout,
+          sandboxSessionId,
+        );
       case "kubernetes":
       default:
-        // Kubernetes is the default mode for sandbox execution
+        // Kubernetes WebSocket is the default mode for sandbox execution
         return this.executeKubernetes(
           commandString,
           workdir,
@@ -95,7 +107,7 @@ export class ShellExecutor {
   }
 
   /**
-   * Execute command in Kubernetes pod
+   * Execute command in Kubernetes pod via WebSocket
    */
   private async executeKubernetes(
     command: string,
@@ -128,6 +140,42 @@ export class ShellExecutor {
       workdir,
       env,
       timeout,
+    });
+  }
+
+  /**
+   * Execute command in Kubernetes pod via HTTP router API
+   * This is more reliable than WebSocket for some environments
+   */
+  private async executeKubernetesHttp(
+    command: string,
+    workdir?: string,
+    env?: Record<string, string>,
+    timeout?: number,
+    sandboxSessionId?: string,
+  ): Promise<LocalExecuteResponse> {
+    if (!sandboxSessionId) {
+      throw new Error(
+        "Kubernetes HTTP execution requires sandboxSessionId to identify the sandbox",
+      );
+    }
+
+    const routerUrl = DEFAULT_SANDBOX_ROUTER_URL;
+
+    logger.info("Using HTTP shell executor", {
+      routerUrl,
+      sandboxSessionId,
+    });
+
+    const executor = new HttpShellExecutor({
+      routerUrl,
+      sandboxId: sandboxSessionId,
+    });
+
+    return await executor.executeCommand(command, {
+      workdir,
+      env,
+      timeout: timeout ? timeout * 1000 : undefined, // Convert to ms
     });
   }
 

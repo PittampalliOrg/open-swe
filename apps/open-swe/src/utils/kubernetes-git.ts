@@ -13,9 +13,35 @@ const logger = createLogger(LogLevel.INFO, "KubernetesGit");
  */
 export class KubernetesGitOperations {
   private executor: KubernetesShellExecutor;
+  private credentialHelperConfigured = false;
 
   constructor(config: K8sSandboxConfig) {
     this.executor = getKubernetesShellExecutor(config);
+  }
+
+  /**
+   * Configure git credential helper for caching.
+   * This is called once per session for improved performance.
+   */
+  private async configureCredentialHelper(): Promise<void> {
+    if (this.credentialHelperConfigured) {
+      return;
+    }
+
+    try {
+      // Configure credential helper with 1-hour timeout
+      await this.executor.executeCommand(
+        'git config --global credential.helper "cache --timeout=3600"',
+        { timeout: 10 },
+      );
+      this.credentialHelperConfigured = true;
+      logger.debug("Git credential helper configured");
+    } catch (error) {
+      // Non-fatal: credential caching is a performance optimization
+      logger.warn("Failed to configure git credential helper", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   /**
@@ -35,6 +61,9 @@ export class KubernetesGitOperations {
     _credentialProvider?: string,
     token?: string,
   ): Promise<void> {
+    // Ensure credential helper is configured for caching
+    await this.configureCredentialHelper();
+
     logger.info("Cloning repository", {
       url: url.replace(/\/\/[^@]+@/, "//***@"), // Redact token from URL
       targetDir,
