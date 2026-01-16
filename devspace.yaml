@@ -1,3 +1,17 @@
+# DevSpace Configuration for Open-SWE
+#
+# Key Requirements for startContainer to work:
+# 1. devImage must be set to trigger pod replacement
+# 2. labelSelector targets pods (cannot use with imageSelector)
+# 3. Patches must add /.devspace emptyDir volume for restart helper
+# 4. startContainer: true delays command until sync completes
+#
+# Troubleshooting "/.devspace/start: No such file or directory":
+# - Run: devspace reset pods
+# - Delete stale deployments: kubectl delete deployment -l devspace.sh/replaced=true -n open-swe
+# - Scale up originals: kubectl scale deployment <name> --replicas=1 -n open-swe
+# - Restart fresh: devspace dev
+
 version: v2beta1
 name: open-swe
 
@@ -10,10 +24,13 @@ vars:
 dev:
   open-swe-api:
     namespace: open-swe
-    imageSelector: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-agent
+    # Use labelSelector for precise pod targeting (cannot use with imageSelector)
+    labelSelector:
+      "app.kubernetes.io/component": "open-swe-langgraph-cloud-api-server"
+      "app.kubernetes.io/instance": "open-swe"
     container: api-server
     devImage: ${DEVCONTAINER_IMAGE}
-    workingDir: /workspace
+    workingDir: /tmp/workspace
     env:
       - name: PUPPETEER_SKIP_DOWNLOAD
         value: "true"
@@ -68,6 +85,9 @@ dev:
         value: "https://open-swe-ui.cnoe.localtest.me:8443/api/auth/github/callback"
       - name: NEXT_PUBLIC_GITHUB_APP_CLIENT_ID
         value: "Iv23lijTdP8tBbSiCRre"
+      # Keycloak OIDC configuration for API auth
+      - name: KEYCLOAK_ISSUER
+        value: "https://keycloak.cnoe.localtest.me:8443/realms/cnoe"
 
     resources:
       requests:
@@ -94,6 +114,25 @@ dev:
           runAsUser: 0
           runAsGroup: 0
           fsGroup: 0
+      # Container-level security context to ensure root access
+      - op: add
+        path: spec.containers.name=api-server.securityContext
+        value:
+          runAsUser: 0
+          runAsGroup: 0
+          allowPrivilegeEscalation: false
+      # CRITICAL: Add /.devspace volume for restart helper and startContainer
+      # Without this, "touch /.devspace/start: No such file or directory" occurs
+      - op: add
+        path: spec.volumes
+        value:
+          - name: devspace-dir
+            emptyDir: {}
+      - op: add
+        path: spec.containers.name=api-server.volumeMounts
+        value:
+          - name: devspace-dir
+            mountPath: /.devspace
 
     # Persist workspace for faster subsequent starts (node_modules cached)
     persistPaths:
@@ -101,7 +140,7 @@ dev:
         skipPopulate: true
 
     sync:
-      - path: .:/workspace
+      - path: .:/tmp/workspace
         startContainer: true
         initialSync: mirrorLocal
         printLogs: true
@@ -133,12 +172,14 @@ dev:
       - -c
       - |
         set -euo pipefail
-        cd /workspace
+        # Ensure workspace directory exists
+        mkdir -p /tmp/workspace
+        cd /tmp/workspace
         export PUPPETEER_SKIP_DOWNLOAD=true
         yarn config set enableStrictSsl false
         yarn install --immutable || yarn install
         export PUPPETEER_SKIP_DOWNLOAD=true
-        exec /workspace/node_modules/.bin/langgraphjs dev --no-browser --config /workspace/langgraph.json --host 0.0.0.0 --port 8000
+        exec /tmp/workspace/node_modules/.bin/langgraphjs dev --no-browser --config /tmp/workspace/langgraph.json --host 0.0.0.0 --port 8000
 
     ports:
       - port: "2024:2024"
@@ -147,7 +188,7 @@ dev:
     terminal:
       enabled: true
       command: /bin/bash
-      workDir: /workspace
+      workDir: /tmp/workspace
 
     ssh:
       enabled: true
@@ -155,10 +196,12 @@ dev:
 
   open-swe-web:
     namespace: open-swe
-    imageSelector: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-web
+    # Use labelSelector for precise pod targeting (cannot use with imageSelector)
+    labelSelector:
+      app: open-swe-web
     container: web
     devImage: ${DEVCONTAINER_IMAGE}
-    workingDir: /workspace
+    workingDir: /tmp/workspace
 
     resources:
       requests:
@@ -183,6 +226,25 @@ dev:
           runAsUser: 0
           runAsGroup: 0
           fsGroup: 0
+      # Container-level security context to ensure root access
+      - op: add
+        path: spec.containers.name=web.securityContext
+        value:
+          runAsUser: 0
+          runAsGroup: 0
+          allowPrivilegeEscalation: false
+      # CRITICAL: Add /.devspace volume for restart helper and startContainer
+      # Without this, "touch /.devspace/start: No such file or directory" occurs
+      - op: add
+        path: spec.volumes
+        value:
+          - name: devspace-dir
+            emptyDir: {}
+      - op: add
+        path: spec.containers.name=web.volumeMounts
+        value:
+          - name: devspace-dir
+            mountPath: /.devspace
 
     # Persist /tmp for faster subsequent starts
     persistPaths:
@@ -190,7 +252,8 @@ dev:
         skipPopulate: true
 
     sync:
-      - path: .:/workspace
+      - path: .:/tmp/workspace
+        # Wait for initial sync before starting command (requires /.devspace volume)
         startContainer: true
         initialSync: mirrorLocal
         printLogs: true
@@ -219,23 +282,17 @@ dev:
 
     env:
       - name: NEXT_PUBLIC_API_URL
-      - name: NEXT_PUBLIC_API_URL
         value: "https://open-swe-ui.cnoe.localtest.me:8443/api"
-      - name: LANGGRAPH_API_URL
       - name: LANGGRAPH_API_URL
         value: "http://open-swe-langgraph-cloud-api-server.open-swe.svc.cluster.local:80"
       - name: NODE_ENV
-      - name: NODE_ENV
         value: "development"
-      - name: PUPPETEER_SKIP_DOWNLOAD
       - name: PUPPETEER_SKIP_DOWNLOAD
         value: "true"
       - name: SSL_CERT_FILE
         value: "/etc/ssl/certs/ca-bundle.crt"
       - name: NODE_EXTRA_CA_CERTS
         value: "/etc/ssl/certs/ca-bundle.crt"
-      - name: OPEN_SWE_LOCAL_MODE
-        value: "false"
       - name: OPEN_SWE_LOCAL_MODE
         value: "false"
       - name: OPEN_SWE_EXECUTION_MODE
@@ -281,13 +338,22 @@ dev:
         value: "35305a0eca43f1c4a6da7207e490524561ce91fd"
       - name: GITHUB_APP_NAME
         value: "open-swe-pittampalli"
+      # Keycloak OIDC configuration
+      - name: NEXT_PUBLIC_KEYCLOAK_URL
+        value: "https://keycloak.cnoe.localtest.me:8443"
+      - name: NEXT_PUBLIC_KEYCLOAK_REALM
+        value: "cnoe"
+      - name: NEXT_PUBLIC_KEYCLOAK_CLIENT_ID
+        value: "open-swe"
 
     command:
       - bash
       - -c
       - |
         set -euo pipefail
-        cd /workspace
+        # Ensure workspace directory exists
+        mkdir -p /tmp/workspace
+        cd /tmp/workspace
         export PUPPETEER_SKIP_DOWNLOAD=true
         yarn config set enableStrictSsl false
         yarn install --immutable || yarn install
@@ -300,7 +366,7 @@ dev:
     terminal:
       enabled: true
       command: /bin/bash
-      workDir: /workspace
+      workDir: /tmp/workspace
 
 pipelines:
   dev:
