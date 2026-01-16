@@ -4,12 +4,12 @@
       vars = {
   version = "1.11.2";
   system = "x86_64-linux";
-  devenv_root = "/home/vpittamp/repos/PittampalliOrg/open-swe/main";
-  project_input_ref = "path:/home/vpittamp/repos/PittampalliOrg/open-swe/main";
-  devenv_dotfile = "/home/vpittamp/repos/PittampalliOrg/open-swe/main/.devenv";
+  devenv_root = "/home/vpittamp/repos/PittampalliOrg/open-swe/100-optimize-agent-sandbox";
+  project_input_ref = "path:/home/vpittamp/repos/PittampalliOrg/open-swe/100-optimize-agent-sandbox";
+  devenv_dotfile = "/home/vpittamp/repos/PittampalliOrg/open-swe/100-optimize-agent-sandbox/.devenv";
   devenv_dotfile_path = ./.devenv;
   devenv_tmpdir = "/run/user/1000";
-  devenv_runtime = "/run/user/1000/devenv-fddf132";
+  devenv_runtime = "/run/user/1000/devenv-1549023";
   devenv_istesting = false;
   devenv_direnvrc_latest_version = 1;
   container_name = null;
@@ -17,7 +17,7 @@
   ];
   hostname = "thinkpad";
   username = "vpittamp";
-  git_root = "/home/vpittamp/repos/PittampalliOrg/open-swe/main";
+  git_root = "/home/vpittamp/repos/PittampalliOrg/open-swe/100-optimize-agent-sandbox";
   secretspec = null;
 };
     in
@@ -41,12 +41,12 @@
       vars = {
   version = "1.11.2";
   system = "x86_64-linux";
-  devenv_root = "/home/vpittamp/repos/PittampalliOrg/open-swe/main";
-  project_input_ref = "path:/home/vpittamp/repos/PittampalliOrg/open-swe/main";
-  devenv_dotfile = "/home/vpittamp/repos/PittampalliOrg/open-swe/main/.devenv";
+  devenv_root = "/home/vpittamp/repos/PittampalliOrg/open-swe/100-optimize-agent-sandbox";
+  project_input_ref = "path:/home/vpittamp/repos/PittampalliOrg/open-swe/100-optimize-agent-sandbox";
+  devenv_dotfile = "/home/vpittamp/repos/PittampalliOrg/open-swe/100-optimize-agent-sandbox/.devenv";
   devenv_dotfile_path = ./.devenv;
   devenv_tmpdir = "/run/user/1000";
-  devenv_runtime = "/run/user/1000/devenv-fddf132";
+  devenv_runtime = "/run/user/1000/devenv-1549023";
   devenv_istesting = false;
   devenv_direnvrc_latest_version = 1;
   container_name = null;
@@ -54,7 +54,7 @@
   ];
   hostname = "thinkpad";
   username = "vpittamp";
-  git_root = "/home/vpittamp/repos/PittampalliOrg/open-swe/main";
+  git_root = "/home/vpittamp/repos/PittampalliOrg/open-swe/100-optimize-agent-sandbox";
   secretspec = null;
 };
       devenv =

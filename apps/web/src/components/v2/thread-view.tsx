@@ -11,6 +11,7 @@ import { ThreadMetadata } from "./types";
 import { useStream } from "@langchain/langgraph-sdk/react";
 import { ManagerGraphState } from "@openswe/shared/open-swe/manager/types";
 import { PlannerGraphState } from "@openswe/shared/open-swe/planner/types";
+import { useLangGraphClient } from "@/hooks/useLangGraphClient";
 import {
   GraphState,
   CacheMetrics,
@@ -95,6 +96,8 @@ export function ThreadView({
   onBackToHome,
 }: ThreadViewProps) {
   const { user } = useUser();
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "";
+  const { client } = useLangGraphClient(apiUrl);
   const [chatInput, setChatInput] = useState("");
   const [selectedTab, setSelectedTab] = useState<"planner" | "programmer">(
     "planner",
@@ -185,7 +188,8 @@ export function ThreadView({
   >([]);
 
   const plannerStream = useStream<PlannerGraphState>({
-    apiUrl: process.env.NEXT_PUBLIC_API_URL,
+    client,
+    apiUrl,
     assistantId: PLANNER_GRAPH_ID,
     reconnectOnMount: true,
     threadId: plannerSession?.threadId,
@@ -211,7 +215,8 @@ export function ThreadView({
   }, [plannerSession]);
 
   const programmerStream = useStream<GraphState>({
-    apiUrl: process.env.NEXT_PUBLIC_API_URL,
+    client,
+    apiUrl,
     assistantId: PROGRAMMER_GRAPH_ID,
     reconnectOnMount: true,
     threadId: programmerSession?.threadId,

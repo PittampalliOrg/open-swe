@@ -3,6 +3,9 @@ import { getInstallationToken } from "@openswe/shared/github/auth";
 import { getInstallationRepositories, Repository } from "@/utils/github";
 import { GITHUB_INSTALLATION_ID_COOKIE } from "@openswe/shared/constants";
 
+// Check if Keycloak auth is enabled
+const isKeycloakEnabled = !!process.env.NEXT_PUBLIC_KEYCLOAK_URL;
+
 /**
  * Fetches repositories accessible to the GitHub App installation
  * Requires a valid GitHub installation ID in the cookies. Supports pagination via 'page' query parameter.
@@ -15,6 +18,19 @@ export async function GET(request: NextRequest) {
     )?.value;
 
     if (!installationId) {
+      // When Keycloak is enabled, return empty repositories instead of 401
+      // GitHub App is optional with Keycloak - it's only needed for repo access
+      if (isKeycloakEnabled) {
+        return NextResponse.json({
+          repositories: [],
+          pagination: {
+            page: 1,
+            perPage: 30,
+            hasMore: false,
+            totalCount: 0,
+          },
+        });
+      }
       return NextResponse.json(
         {
           error:

@@ -270,15 +270,21 @@ export async function takeActions(
     });
   }
 
-  const shouldRouteDiagnoseNode = shouldDiagnoseError([
-    ...state.messages,
-    ...toolCallResults,
-  ]);
+  const shouldRouteDiagnoseNode = shouldDiagnoseError(
+    [...state.messages, ...toolCallResults],
+    state.diagnosisCount ?? 0,
+  );
+
+  // Update diagnosisCount: reset to 0 when not routing to diagnosis
+  const finalCommandUpdate = {
+    ...commandUpdate,
+    ...(!shouldRouteDiagnoseNode && { diagnosisCount: 0 }),
+  };
 
   return new Command({
     goto: shouldRouteDiagnoseNode
       ? "diagnose-error"
       : "generate-plan-context-action",
-    update: commandUpdate,
+    update: finalCommandUpdate,
   });
 }

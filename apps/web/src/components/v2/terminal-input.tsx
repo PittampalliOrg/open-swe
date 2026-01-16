@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { useStream } from "@langchain/langgraph-sdk/react";
 import { useRouter } from "next/navigation";
 import { useGitHubAppProvider } from "@/providers/GitHubApp";
+import { useLangGraphClient } from "@/hooks/useLangGraphClient";
 import { GraphState } from "@openswe/shared/open-swe/types";
 import { Base64ContentBlock, HumanMessage } from "@langchain/core/messages";
 import { toast } from "sonner";
@@ -92,8 +93,10 @@ export function TerminalInput({
   } = useGitHubAppProvider();
   const [loading, setLoading] = useState(false);
   const { user, isLoading: isUserLoading } = useUser();
+  const { client, isAuthLoading } = useLangGraphClient(apiUrl);
 
   const stream = useStream<GraphState>({
+    client,
     apiUrl,
     assistantId,
     reconnectOnMount: true,
@@ -300,6 +303,7 @@ export function TerminalInput({
             !message.trim() ||
             !selectedRepository ||
             isUserLoading ||
+            isAuthLoading ||
             installationsLoading ||
             !currentInstallation
           }

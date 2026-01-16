@@ -13,12 +13,14 @@ import {
   GITHUB_USER_LOGIN_HEADER,
   LOCAL_MODE_HEADER,
 } from "@openswe/shared/constants";
+import { isKeycloakEnabled } from "@openswe/shared/auth-config";
 import { decryptSecret } from "@openswe/shared/crypto";
 import { verifyGitHubWebhookOrThrow } from "./github.js";
 import { createWithOwnerMetadata, createOwnerFilter } from "./utils.js";
 import { LANGGRAPH_USER_PERMISSIONS } from "../constants.js";
 import { getGitHubPatFromRequest } from "../utils/github-pat.js";
 import { validateApiBearerToken } from "./custom.js";
+import { verifyKeycloakToken } from "./keycloak.js";
 
 // TODO: Export from LangGraph SDK
 export interface BaseAuthReturn {
@@ -65,7 +67,7 @@ export const auth = new Auth()
       };
     }
 
-    // Bearer token auth (simple API key) — only when header is present
+    // Bearer token auth - supports both Keycloak JWT and simple API key
     const authorizationHeader = request.headers.get("authorization");
     if (
       authorizationHeader &&
@@ -76,6 +78,27 @@ export const auth = new Auth()
         throw new HTTPException(401, { message: "Missing bearer token" });
       }
 
+      // Try Keycloak OIDC JWT validation first (if enabled)
+      if (isKeycloakEnabled()) {
+        try {
+          const keycloakUser = await verifyKeycloakToken(token);
+          return {
+            identity: keycloakUser.sub,
+            is_authenticated: true,
+            display_name: keycloakUser.preferred_username,
+            metadata: {
+              installation_name: "keycloak-oidc",
+              // Store the JWT for internal API calls (start-planner, etc.)
+              auth_token: token,
+            },
+            permissions: LANGGRAPH_USER_PERMISSIONS,
+          };
+        } catch {
+          // Token is not a valid Keycloak JWT, fall through to API key validation
+        }
+      }
+
+      // Fall back to simple API key validation
       const user = validateApiBearerToken(token);
       if (user) {
         return user;

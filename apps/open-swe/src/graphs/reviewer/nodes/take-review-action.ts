@@ -278,15 +278,21 @@ export async function takeReviewerActions(
     });
   }
 
-  const shouldRouteDiagnoseNode = shouldDiagnoseError([
-    ...state.reviewerMessages,
-    ...toolCallResults,
-  ]);
+  const shouldRouteDiagnoseNode = shouldDiagnoseError(
+    [...state.reviewerMessages, ...toolCallResults],
+    state.diagnosisCount ?? 0,
+  );
+
+  // Update diagnosisCount: reset to 0 when not routing to diagnosis
+  const finalCommandUpdate = {
+    ...commandUpdate,
+    ...(!shouldRouteDiagnoseNode && { diagnosisCount: 0 }),
+  };
 
   return new Command({
     goto: shouldRouteDiagnoseNode
       ? "diagnose-reviewer-error"
       : "generate-review-actions",
-    update: commandUpdate,
+    update: finalCommandUpdate,
   });
 }

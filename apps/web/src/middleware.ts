@@ -3,9 +3,17 @@ import {
   GITHUB_TOKEN_COOKIE,
   GITHUB_INSTALLATION_ID_COOKIE,
 } from "@openswe/shared/constants";
+import { isKeycloakEnabled } from "@openswe/shared/auth-config";
 import { verifyGithubUser } from "@openswe/shared/github/verify-user";
 
 export async function middleware(request: NextRequest) {
+  // When Keycloak is enabled, skip middleware auth checks
+  // Keycloak auth is handled client-side by keycloak-js
+  if (isKeycloakEnabled()) {
+    return NextResponse.next();
+  }
+
+  // GitHub OAuth flow (legacy) - uses cookies
   const token = request.cookies.get(GITHUB_TOKEN_COOKIE)?.value;
   const installationId = request.cookies.get(
     GITHUB_INSTALLATION_ID_COOKIE,

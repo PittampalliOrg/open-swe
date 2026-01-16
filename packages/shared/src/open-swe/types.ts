@@ -276,6 +276,17 @@ export const GraphAnnotation = MessagesZodState.extend({
     },
     default: () => 0,
   }),
+  /**
+   * The number of consecutive error diagnoses without a successful action.
+   * Used to prevent infinite diagnosis loops.
+   */
+  diagnosisCount: withLangGraph(z.custom<number>(), {
+    reducer: {
+      schema: z.custom<number>(),
+      fn: (_state, update) => update,
+    },
+    default: () => 0,
+  }),
 
   tokenData: withLangGraph(z.custom<ModelTokenData[]>().optional(), {
     reducer: {

@@ -7,6 +7,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { GITHUB_TOKEN_COOKIE } from "@openswe/shared/constants";
 
+// Check if Keycloak auth is enabled
+const isKeycloakEnabled = !!process.env.NEXT_PUBLIC_KEYCLOAK_URL;
+
 /**
  * Initiates the GitHub App installation flow
  * This redirects users to the GitHub App installation page where they can
@@ -14,13 +17,18 @@ import { GITHUB_TOKEN_COOKIE } from "@openswe/shared/constants";
  */
 export async function GET(request: NextRequest) {
   try {
-    const accessToken = request.cookies.get(GITHUB_TOKEN_COOKIE)?.value;
+    // When Keycloak is enabled, skip the GitHub OAuth token check
+    // The user is already authenticated via Keycloak, and GitHub App installation
+    // handles its own authentication flow
+    if (!isKeycloakEnabled) {
+      const accessToken = request.cookies.get(GITHUB_TOKEN_COOKIE)?.value;
 
-    if (!accessToken) {
-      return NextResponse.json(
-        { error: "GitHub access token not found" },
-        { status: 401 },
-      );
+      if (!accessToken) {
+        return NextResponse.json(
+          { error: "GitHub access token not found" },
+          { status: 401 },
+        );
+      }
     }
 
     // Get GitHub App name from environment variables

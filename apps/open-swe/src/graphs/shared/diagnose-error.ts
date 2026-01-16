@@ -78,6 +78,7 @@ interface DiagnoseErrorInputs {
   messages: BaseMessage[];
   codebaseTree: string;
   tokenData?: ModelTokenData[];
+  diagnosisCount?: number;
 }
 
 type DiagnoseErrorUpdate = Partial<DiagnoseErrorInputs>;
@@ -149,5 +150,7 @@ export async function diagnoseError(
   return {
     messages: [response, toolMessage],
     tokenData: trackCachePerformance(response, modelName),
+    // Increment diagnosis count to prevent infinite loops
+    diagnosisCount: (state.diagnosisCount ?? 0) + 1,
   };
 }

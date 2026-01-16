@@ -8,6 +8,7 @@ import { ReviewerGraphState } from "@openswe/shared/open-swe/reviewer/types";
 import { GraphState } from "@openswe/shared/open-swe/types";
 import { useMemo, useState } from "react";
 import type { Installation } from "./useGitHubInstallations";
+import { useAuth } from "@/contexts/AuthContext";
 
 type ThreadSortBy = "thread_id" | "status" | "created_at" | "updated_at";
 type SortOrder = "asc" | "desc";
@@ -77,6 +78,9 @@ export function useThreadsSWR<
   } = options;
   const [hasMoreState, setHasMoreState] = useState(true);
 
+  // Get auth state - wait for auth to be ready before making requests
+  const { isLoading: authLoading, token } = useAuth();
+
   const paginationWithDefaults = {
     limit: 25,
     offset: 0,
@@ -87,27 +91,36 @@ export function useThreadsSWR<
 
   const apiUrl: string | undefined = process.env.NEXT_PUBLIC_API_URL ?? "";
 
-  // Create a unique key for SWR caching based on assistantId and pagination parameters
+  // Create a unique key for SWR caching based on assistantId, pagination, and auth state
+  // Return null when auth is loading to prevent requests before auth is ready
   const swrKey = useMemo(() => {
+    // Don't fetch if auth is still loading
+    if (authLoading) {
+      return null;
+    }
+
     const baseKey = assistantId ? ["threads", assistantId] : ["threads", "all"];
+    // Include token in key so SWR refetches when token changes
+    const keyWithAuth = [...baseKey, token ? "authed" : "unauthed"];
     if (pagination) {
       return [
-        ...baseKey,
+        ...keyWithAuth,
         paginationWithDefaults.limit,
         paginationWithDefaults.offset,
         paginationWithDefaults.sortBy,
         paginationWithDefaults.sortOrder,
       ];
     }
-    return baseKey;
-  }, [assistantId, paginationWithDefaults]);
+    return keyWithAuth;
+  }, [assistantId, paginationWithDefaults, authLoading, token]);
 
   const fetcher = async (): Promise<Thread<TGraphState>[]> => {
     if (!apiUrl) {
       throw new Error("API URL is not configured");
     }
 
-    const client = createClient(apiUrl);
+    // Pass the token from auth context to ensure we have the latest token
+    const client = createClient(apiUrl, token);
     const searchArgs = assistantId
       ? {
           metadata: {
@@ -167,7 +180,8 @@ export function useThreadsSWR<
   return {
     threads,
     error,
-    isLoading,
+    // Include auth loading in the loading state
+    isLoading: isLoading || authLoading,
     isValidating,
     mutate,
     hasMore,

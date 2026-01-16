@@ -220,7 +220,11 @@ export async function classifyMessage(
     );
   }
 
-  const { githubAccessToken } = getGitHubTokensFromConfig(config);
+  const { githubAccessToken, githubInstallationToken } =
+    getGitHubTokensFromConfig(config);
+  // Use user OAuth token if available, otherwise fall back to installation token
+  // (Keycloak auth mode doesn't have user OAuth tokens, but installation tokens can create issues)
+  const tokenForGitHub = githubAccessToken || githubInstallationToken;
   let githubIssueId = state.githubIssueId;
 
   const newMessages: BaseMessage[] = [response];
@@ -240,7 +244,7 @@ export async function classifyMessage(
       repo: state.targetRepository.repo,
       title,
       body: formatContentForIssueBody(body),
-      githubAccessToken,
+      githubAccessToken: tokenForGitHub,
     });
     if (!newIssue) {
       throw new Error("Failed to create issue.");
@@ -281,7 +285,7 @@ export async function classifyMessage(
         repo: state.targetRepository.repo,
         issueNumber: githubIssueId,
         body: getMessageContentString(message.content),
-        githubToken: githubAccessToken,
+        githubToken: tokenForGitHub,
       });
       if (!createdIssue?.id) {
         throw new Error("Failed to create issue comment");

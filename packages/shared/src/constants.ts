@@ -25,6 +25,9 @@ export const PROGRAMMER_GRAPH_ID = "programmer";
 export const GITHUB_USER_ID_HEADER = "x-github-user-id";
 export const GITHUB_USER_LOGIN_HEADER = "x-github-user-login";
 
+// Keycloak OIDC authentication - stores the JWT for internal API calls
+export const KEYCLOAK_AUTH_TOKEN = "x-keycloak-auth-token";
+
 export const DEFAULT_MCP_SERVERS = {
   "langgraph-docs-mcp": {
     command: "uvx",

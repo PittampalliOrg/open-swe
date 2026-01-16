@@ -52,13 +52,17 @@ export async function createNewSession(
 
   let newIssueNumber: number | undefined;
   if (shouldCreateIssue(config)) {
-    const { githubAccessToken } = getGitHubTokensFromConfig(config);
+    const { githubAccessToken, githubInstallationToken } =
+      getGitHubTokensFromConfig(config);
+    // Use user OAuth token if available, otherwise fall back to installation token
+    // (Keycloak auth mode doesn't have user OAuth tokens, but installation tokens can create issues)
+    const tokenForIssue = githubAccessToken || githubInstallationToken;
     const newIssue = await createIssue({
       owner: state.targetRepository.owner,
       repo: state.targetRepository.repo,
       title: titleAndContent.title,
       body: formatContentForIssueBody(titleAndContent.body),
-      githubAccessToken,
+      githubAccessToken: tokenForIssue,
     });
     if (!newIssue) {
       throw new Error("Failed to create new issue");

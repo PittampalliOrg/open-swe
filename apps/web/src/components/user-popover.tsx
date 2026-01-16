@@ -18,6 +18,10 @@ import { Building2, LogOut, User } from "lucide-react";
 import { GitHubSVG } from "@/components/icons/github";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
+import { useAuth } from "@/contexts/AuthContext";
+
+// Check if Keycloak auth is enabled
+const isKeycloakEnabled = !!process.env.NEXT_PUBLIC_KEYCLOAK_URL;
 
 interface UserPopoverProps {
   className?: string;
@@ -32,6 +36,10 @@ export function UserPopover({ className }: UserPopoverProps) {
     switchInstallation,
   } = useGitHubAppProvider();
 
+  // Always call useAuth - it returns a default "not authenticated" state
+  // when used outside AuthProvider (when Keycloak is not enabled)
+  const keycloakAuth = useAuth();
+
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const GITHUB_APP_INSTALLED_KEY = "github_app_installed";
@@ -39,6 +47,13 @@ export function UserPopover({ className }: UserPopoverProps) {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
+      // Use Keycloak logout when enabled and authenticated
+      if (isKeycloakEnabled && keycloakAuth.isAuthenticated) {
+        keycloakAuth.logout();
+        return;
+      }
+
+      // Fall back to GitHub OAuth logout
       const response = await fetch("/api/auth/logout", {
         method: "POST",
       });

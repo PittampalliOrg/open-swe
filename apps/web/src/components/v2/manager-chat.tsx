@@ -78,8 +78,8 @@ interface ManagerChatProps {
   programmerThreadId?: string;
   githubUser?: {
     login: string;
-    avatar_url: string;
-    html_url: string;
+    avatar_url: string | null;
+    html_url: string | null;
     name: string | null;
     email: string | null;
   };
@@ -92,6 +92,8 @@ function extractResponseFromMessage(message: Message): string {
   }
   if (
     Array.isArray(message.content) &&
+    message.content.length > 0 &&
+    message.content[0] &&
     ["input_json_delta", "tool_use"].includes(
       message.content[0].type as string,
     ) &&

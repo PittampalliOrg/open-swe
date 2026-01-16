@@ -162,5 +162,7 @@ export async function diagnoseError(
   return {
     messages: [response, toolMessage],
     internalMessages: [response, toolMessage],
+    // Increment diagnosis count to prevent infinite loops
+    diagnosisCount: (state.diagnosisCount ?? 0) + 1,
   };
 }

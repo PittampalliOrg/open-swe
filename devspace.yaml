@@ -2,34 +2,33 @@
 #
 # Key Requirements for startContainer to work:
 # 1. devImage must be set to trigger pod replacement
-# 2. labelSelector targets pods (cannot use with imageSelector)
+# 2. labelSelector targets pods by Kubernetes labels
 # 3. Patches must add /.devspace emptyDir volume for restart helper
 # 4. startContainer: true delays command until sync completes
 #
-# Troubleshooting "/.devspace/start: No such file or directory":
-# - Run: devspace reset pods
-# - Delete stale deployments: kubectl delete deployment -l devspace.sh/replaced=true -n open-swe
-# - Scale up originals: kubectl scale deployment <name> --replicas=1 -n open-swe
-# - Restart fresh: devspace dev
+# The dev pipeline automatically cleans up stale state before starting.
 
 version: v2beta1
 name: open-swe
 
 vars:
   IMAGE_REPO: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe
-  DEVCONTAINER_IMAGE: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-devspace:latest
-  OPEN_SWE_AGENT_IMAGE: ${OPEN_SWE_AGENT_IMAGE:-gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-agent:v1.0.4}
-  OPEN_SWE_WEB_IMAGE: ${OPEN_SWE_WEB_IMAGE:-gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-web:v1.0.7}
+  # Shared devcontainer image for both services
+  # This dedicated devcontainer has Node.js 20, yarn, bash, and all development tools
+  # Used for BOTH api and web dev containers since they have identical requirements
+  DEVCONTAINER_IMAGE: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-devspace
 
 dev:
   open-swe-api:
     namespace: open-swe
-    # Use labelSelector for precise pod targeting (cannot use with imageSelector)
+    # Use labelSelector to target the API server deployment
+    # The devImage replacement ensures we get the right pod once created
     labelSelector:
       "app.kubernetes.io/component": "open-swe-langgraph-cloud-api-server"
       "app.kubernetes.io/instance": "open-swe"
     container: api-server
-    devImage: ${DEVCONTAINER_IMAGE}
+    # devImage triggers pod replacement with this image
+    devImage: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-devspace
     workingDir: /tmp/workspace
     env:
       - name: PUPPETEER_SKIP_DOWNLOAD
@@ -88,6 +87,9 @@ dev:
       # Keycloak OIDC configuration for API auth
       - name: KEYCLOAK_ISSUER
         value: "https://keycloak.cnoe.localtest.me:8443/realms/cnoe"
+      # Allow self-signed certs for Keycloak JWKS endpoint in dev
+      - name: NODE_TLS_REJECT_UNAUTHORIZED
+        value: "0"
 
     resources:
       requests:
@@ -134,10 +136,8 @@ dev:
           - name: devspace-dir
             mountPath: /.devspace
 
-    # Persist workspace for faster subsequent starts (node_modules cached)
-    persistPaths:
-      - path: /tmp
-        skipPopulate: true
+    # NOTE: persistPaths removed - it creates PVCs that cause scheduling issues
+    # when stale PVCs exist. Each devspace dev starts fresh without persistence.
 
     sync:
       - path: .:/tmp/workspace
@@ -158,6 +158,9 @@ dev:
           - .next/
           - dist/
           - "**/dist/"
+          # LangGraph runtime artifacts (generates frequent file changes)
+          - .langgraph_api/
+          - "**/.langgraph_api/"
           # Dev environment artifacts
           - .devspace/
           - .devenv/
@@ -166,6 +169,35 @@ dev:
           - .DS_Store
           - "*.swp"
           - "*.swo"
+        # Handle file uploads - restart behavior based on file type
+        onUpload:
+          exec:
+            # 1. Rebuild shared package when its source files change
+            #    REASON: dist/ is excluded from sync, so compiled files must be
+            #    generated on the pod. This handles new files, renames, and edits.
+            - name: rebuild-shared
+              command: |
+                cd /tmp/workspace && yarn workspace @openswe/shared build
+              onChange: ["packages/shared/src/**/*.ts"]
+              failOnError: false
+            # 2. Signal tsx to reload for API source changes
+            - name: trigger-tsx-reload
+              command: |
+                touch /tmp/workspace/.langgraph-reload-trigger 2>/dev/null || true
+              onChange: ["apps/open-swe/src/**/*.ts"]
+            # 3. Reinstall dependencies when lockfile changes
+            #    REASON: New dependencies need to be installed on the pod
+            - name: yarn-install
+              command: |
+                cd /tmp/workspace && yarn install --immutable || yarn install
+              onChange: ["yarn.lock"]
+              failOnError: false
+          # Restart container when package.json changes (structural dependency changes)
+          restartContainer: true
+
+    # Inject restart helper for container restart capability
+    restartHelper:
+      inject: true
 
     command:
       - bash
@@ -182,11 +214,13 @@ dev:
         exec /tmp/workspace/node_modules/.bin/langgraphjs dev --no-browser --config /tmp/workspace/langgraph.json --host 0.0.0.0 --port 8000
 
     ports:
-      - port: "2024:2024"
+      # LangGraph API server runs on port 8000 internally
+      - port: "2024:8000"
       - port: "7007:7007"
 
+    # Terminal is disabled during pipeline - use 'devspace enter open-swe-api' to connect
     terminal:
-      enabled: true
+      enabled: false
       command: /bin/bash
       workDir: /tmp/workspace
 
@@ -196,30 +230,21 @@ dev:
 
   open-swe-web:
     namespace: open-swe
-    # Use labelSelector for precise pod targeting (cannot use with imageSelector)
+    # Use more specific labels to match the web deployment
+    # Matching the API pattern with app.kubernetes.io labels
     labelSelector:
       app: open-swe-web
     container: web
-    devImage: ${DEVCONTAINER_IMAGE}
+    # devImage triggers pod replacement with this image
+    devImage: gitea.cnoe.localtest.me:8443/giteaadmin/open-swe-devspace
     workingDir: /tmp/workspace
-
-    resources:
-      requests:
-        cpu: "500m"
-        memory: "2Gi"
-      limits:
-        cpu: "2"
-        memory: "4Gi"
 
     patches:
       - op: remove
         path: spec.containers.name=web.livenessProbe
       - op: remove
         path: spec.containers.name=web.readinessProbe
-      - op: replace
-        path: spec.containers.name=web.imagePullPolicy
-        value: IfNotPresent
-      # Pod-level security context for PVC permissions
+      # Pod-level security context for permissions (same as API)
       - op: add
         path: spec.securityContext
         value:
@@ -234,7 +259,6 @@ dev:
           runAsGroup: 0
           allowPrivilegeEscalation: false
       # CRITICAL: Add /.devspace volume for restart helper and startContainer
-      # Without this, "touch /.devspace/start: No such file or directory" occurs
       - op: add
         path: spec.volumes
         value:
@@ -246,14 +270,21 @@ dev:
           - name: devspace-dir
             mountPath: /.devspace
 
-    # Persist /tmp for faster subsequent starts
-    persistPaths:
-      - path: /tmp
-        skipPopulate: true
+    # Resource limits to prevent OOMKilled (same as API)
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "4Gi"
+      limits:
+        cpu: "4"
+        memory: "16Gi"
+
+    # NOTE: No persistPaths - starts fresh each time
 
     sync:
       - path: .:/tmp/workspace
-        # Wait for initial sync before starting command (requires /.devspace volume)
+        # startContainer delays command until initial sync completes
+        # Requires /.devspace volume (added via patches above)
         startContainer: true
         initialSync: mirrorLocal
         printLogs: true
@@ -271,6 +302,9 @@ dev:
           - .next/
           - dist/
           - "**/dist/"
+          # LangGraph runtime artifacts (generates frequent file changes)
+          - .langgraph_api/
+          - "**/.langgraph_api/"
           # Dev environment artifacts
           - .devspace/
           - .devenv/
@@ -279,6 +313,24 @@ dev:
           - .DS_Store
           - "*.swp"
           - "*.swo"
+        # Handle file uploads - rebuild shared package and install dependencies
+        onUpload:
+          exec:
+            # 1. Rebuild shared package when its source files change
+            #    REASON: dist/ is excluded from sync, so compiled files must be
+            #    generated on the pod. This handles new files, renames, and edits.
+            - name: rebuild-shared
+              command: |
+                cd /tmp/workspace && yarn workspace @openswe/shared build
+              onChange: ["packages/shared/src/**/*.ts"]
+              failOnError: false
+            # 2. Reinstall dependencies when lockfile changes
+            #    REASON: New dependencies need to be installed on the pod
+            - name: yarn-install
+              command: |
+                cd /tmp/workspace && yarn install --immutable || yarn install
+              onChange: ["yarn.lock"]
+              failOnError: false
 
     env:
       - name: NEXT_PUBLIC_API_URL
@@ -351,7 +403,7 @@ dev:
       - -c
       - |
         set -euo pipefail
-        # Ensure workspace directory exists
+        # startContainer: true ensures sync completes before this runs
         mkdir -p /tmp/workspace
         cd /tmp/workspace
         export PUPPETEER_SKIP_DOWNLOAD=true
@@ -363,17 +415,34 @@ dev:
     ports:
       - port: "3000:3000"
 
+    # Terminal is disabled during pipeline - use 'devspace enter open-swe-web' to connect
     terminal:
-      enabled: true
+      enabled: false
       command: /bin/bash
       workDir: /tmp/workspace
 
 pipelines:
   dev:
     run: |
+      echo "Cleaning up stale DevSpace state..."
+      # Reset any existing devspace pods first
+      devspace reset pods -n open-swe 2>/dev/null || true
+      # Delete any stale devspace replacement deployments
+      kubectl delete deployment -l devspace.sh/replaced=true -n open-swe 2>/dev/null || true
+      # Scale DOWN original deployments - DevSpace will create replacements with devImage
+      # This prevents the original pods from interfering with labelSelector matching
+      echo "Scaling down original deployments..."
+      kubectl scale deployment open-swe-web -n open-swe --replicas=0 2>/dev/null || true
+      kubectl scale deployment open-swe-langgraph-cloud-api-server -n open-swe --replicas=0 2>/dev/null || true
       echo "Starting Open-SWE development mode..."
+      # Start both dev modes - DevSpace creates replacement pods with devImage
       start_dev open-swe-api
+      echo "API server dev started, now starting web..."
       start_dev open-swe-web
+      echo "Both dev modes started. Access:"
+      echo "  - Web UI: https://open-swe-ui.cnoe.localtest.me:8443"
+      echo "  - API: http://localhost:2024"
+      echo "  - Terminal: 'devspace enter open-swe-api' or 'devspace enter open-swe-web'"
 
   deploy:
     run: |

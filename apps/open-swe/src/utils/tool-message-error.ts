@@ -108,13 +108,29 @@ function hasRecentDiagnosisToolCall(
 }
 
 /**
+ * Maximum number of consecutive diagnoses allowed before giving up.
+ * This prevents infinite diagnosis loops when errors persist.
+ */
+export const MAX_DIAGNOSIS_COUNT = 2;
+
+/**
  * Whether or not to route to the diagnose error step. This is true if:
  * - the last three tool call groups all have >= 75% error rates
  * - there hasn't been a diagnose error tool call within the last three message groups
+ * - the diagnosis count hasn't exceeded the maximum limit
  *
  * @param messages All messages to analyze
+ * @param diagnosisCount Current number of consecutive diagnoses
  */
-export function shouldDiagnoseError(messages: Array<BaseMessage>) {
+export function shouldDiagnoseError(
+  messages: Array<BaseMessage>,
+  diagnosisCount: number = 0,
+) {
+  // Prevent infinite diagnosis loops
+  if (diagnosisCount >= MAX_DIAGNOSIS_COUNT) {
+    return false;
+  }
+
   const toolGroups = groupToolMessagesByAIMessage(messages);
 
   if (toolGroups.length < 3) return false;

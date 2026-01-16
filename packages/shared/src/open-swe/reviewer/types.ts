@@ -122,6 +122,17 @@ export const ReviewerGraphStateObj = MessagesZodState.extend({
       fn: tokenDataReducer,
     },
   }),
+  /**
+   * The number of consecutive error diagnoses without a successful action.
+   * Used to prevent infinite diagnosis loops.
+   */
+  diagnosisCount: withLangGraph(z.custom<number>(), {
+    reducer: {
+      schema: z.custom<number>(),
+      fn: (_state, update) => update,
+    },
+    default: () => 0,
+  }),
 });
 
 export type ReviewerGraphState = z.infer<typeof ReviewerGraphStateObj>;

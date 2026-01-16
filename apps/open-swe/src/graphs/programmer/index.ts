@@ -16,23 +16,32 @@ import {
   summarizeHistory,
   handleCompletedTask,
 } from "./nodes/index.js";
-import { BaseMessage, isAIMessage } from "@langchain/core/messages";
+import { AIMessage, BaseMessage, isAIMessage } from "@langchain/core/messages";
 import { initializeSandbox } from "../shared/initialize-sandbox.js";
 import { graph as reviewerGraph } from "../reviewer/index.js";
 import { getRemainingPlanItems } from "../../utils/current-task.js";
 import { getActivePlanItems } from "@openswe/shared/open-swe/tasks";
 import { createMarkTaskCompletedToolFields } from "@openswe/shared/open-swe/tools";
 
-function lastMessagesMissingToolCalls(
-  messages: BaseMessage[],
-  threshold: number,
-) {
-  const lastMessages = messages.slice(-threshold);
-  if (!lastMessages.every(isAIMessage)) {
-    // If some of the last messages are not AI messages, we should return false.
-    return false;
+/**
+ * Checks if the last AI message has no tool calls.
+ * This indicates the LLM chose not to take action and we should stop looping.
+ *
+ * Previously this function required ALL last N messages to be AI messages without tool calls,
+ * which caused infinite loops when the pattern was: [ToolMessage, AIMessage (no tool calls)].
+ * Now we check the last AI message specifically.
+ */
+function lastAIMessageMissingToolCalls(messages: BaseMessage[]): boolean {
+  // Find the last AI message
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (isAIMessage(messages[i])) {
+      const aiMessage = messages[i] as AIMessage;
+      // Return true if this AI message has no tool calls
+      return !aiMessage.tool_calls?.length;
+    }
   }
-  return lastMessages.every((m) => !m.tool_calls?.length);
+  // No AI message found
+  return false;
 }
 
 /**
@@ -85,9 +94,11 @@ function routeGeneratedAction(
 
   const activePlanItems = getActivePlanItems(state.taskPlan);
   const hasRemainingTasks = getRemainingPlanItems(activePlanItems).length > 0;
-  // If the model did not generate a tool call, but there are remaining tasks, we should route back to the generate action step.
-  // Also add a check ensuring that the last to messages generated have tool calls. Otherwise we can end.
-  if (hasRemainingTasks && !lastMessagesMissingToolCalls(internalMessages, 2)) {
+  // If there are remaining tasks AND the last AI message has tool calls, continue.
+  // If the last AI message has NO tool calls, stop looping - the LLM is signaling it's done.
+  // Note: Using lastAIMessageMissingToolCalls instead of lastMessagesMissingToolCalls
+  // because the latter fails when the message pattern is [ToolMessage, AIMessage (no tools)].
+  if (hasRemainingTasks && !lastAIMessageMissingToolCalls(internalMessages)) {
     return "generate-action";
   }
 

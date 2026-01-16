@@ -275,10 +275,10 @@ export async function takeAction(
     }
   }
 
-  const shouldRouteDiagnoseNode = shouldDiagnoseError([
-    ...state.internalMessages,
-    ...toolCallResults,
-  ]);
+  const shouldRouteDiagnoseNode = shouldDiagnoseError(
+    [...state.internalMessages, ...toolCallResults],
+    state.diagnosisCount ?? 0,
+  );
 
   const codebaseTree = await getCodebaseTree(config);
   // If the codebase tree failed to generate, fallback to the previous codebase tree, or if that's not defined, use the failed to generate message.
@@ -325,6 +325,8 @@ export async function takeAction(
     ...(dependenciesInstalledUpdate !== null && {
       dependenciesInstalled: dependenciesInstalledUpdate,
     }),
+    // Reset diagnosisCount when not routing to diagnosis (successful actions)
+    ...(!shouldRouteDiagnoseNode && { diagnosisCount: 0 }),
     ...allStateUpdates,
   };
   return new Command({

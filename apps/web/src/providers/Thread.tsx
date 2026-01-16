@@ -9,9 +9,11 @@ import {
   Dispatch,
   SetStateAction,
   useEffect,
+  useMemo,
 } from "react";
 import { createClient } from "./client";
 import { GraphState } from "@openswe/shared/open-swe/types";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface ThreadContextType {
   threads: Thread<GraphState>[];
@@ -45,16 +47,24 @@ export function ThreadProvider({ children }: { children: ReactNode }) {
   const assistantId: string | undefined =
     process.env.NEXT_PUBLIC_ASSISTANT_ID ?? "";
 
+  // Get auth state - when Keycloak is not enabled, this returns a default state
+  const { isLoading: authLoading, token } = useAuth();
+
   const [threads, setThreads] = useState<Thread<GraphState>[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [recentlyUpdatedThreads, setRecentlyUpdatedThreads] = useState<
     Set<string>
   >(new Set());
 
+  // Create client that updates when token changes
+  const client = useMemo(() => {
+    if (!apiUrl) return null;
+    return createClient(apiUrl, token);
+  }, [apiUrl, token]); // Recreate client when token changes
+
   const getThread = useCallback(
     async (threadId: string): Promise<Thread<GraphState> | null> => {
-      if (!apiUrl || !assistantId) return null;
-      const client = createClient(apiUrl);
+      if (!client || !assistantId) return null;
 
       try {
         const thread = await client.threads.get<GraphState>(threadId);
@@ -64,14 +74,13 @@ export function ThreadProvider({ children }: { children: ReactNode }) {
         return null;
       }
     },
-    [apiUrl, assistantId],
+    [client, assistantId],
   );
 
   const refreshThreads = useCallback(async (): Promise<void> => {
-    if (!apiUrl || !assistantId) return;
+    if (!client || !assistantId) return;
 
     setThreadsLoading(true);
-    const client = createClient(apiUrl);
 
     try {
       const searchParams = {
@@ -103,11 +112,14 @@ export function ThreadProvider({ children }: { children: ReactNode }) {
     } finally {
       setThreadsLoading(false);
     }
-  }, [apiUrl, assistantId]);
+  }, [client, assistantId]);
 
+  // Wait for auth to be ready before fetching threads
   useEffect(() => {
-    refreshThreads();
-  }, [refreshThreads]);
+    if (!authLoading && client) {
+      refreshThreads();
+    }
+  }, [authLoading, client, refreshThreads]);
 
   const handleThreadClick = useCallback(
     (
