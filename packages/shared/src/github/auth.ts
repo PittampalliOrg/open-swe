@@ -4,6 +4,14 @@ const convertEscapedNewlinesToNewlines = (str: string) =>
   str.replace(/\\n/g, "\n");
 
 /**
+ * Generates a JWT for GitHub App authentication
+ * This JWT is used to authenticate as the App itself (not an installation)
+ */
+export function getAppJwt(appId: string, privateKey: string): string {
+  return generateJWT(appId, convertEscapedNewlinesToNewlines(privateKey));
+}
+
+/**
  * Gets an installation access token for a GitHub App installation
  */
 export async function getInstallationToken(
