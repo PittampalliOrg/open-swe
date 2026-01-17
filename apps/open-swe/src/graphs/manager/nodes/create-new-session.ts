@@ -121,7 +121,11 @@ ${ISSUE_CONTENT_CLOSE_TAG}`,
     },
     config: {
       recursion_limit: 400,
-      configurable: getCustomConfigurableFields(config),
+      configurable: {
+        ...getCustomConfigurableFields(config),
+        // Include GitHub headers in configurable for the new session to access tokens
+        ...defaultHeaders,
+      },
     },
     ifNotExists: "create",
     streamResumable: true,

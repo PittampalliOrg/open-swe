@@ -50,3 +50,10 @@ credentials.json
 
 # Test traces
 apps/cli/test_traces/
+
+# Local development
+.devenv/
+.devspace/
+.langgraph-reload-trigger
+.pre-commit-config.yaml
+.yarn-local/

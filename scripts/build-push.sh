@@ -20,6 +20,7 @@ GITHUB_APP_NAME="${GITHUB_APP_NAME:-open-swe-pittampalli}"
 
 TRIGGER_KARGO=false
 SKIP_BUILD=false
+NO_CACHE=false
 WAIT_STAGE=""
 VERSION=""
 
@@ -43,6 +44,7 @@ Options:
   --trigger-kargo                    Annotate the Kargo warehouse after push
   --wait-stage <stage>               Wait for the provided Kargo stage to report a new freight
   --skip-build                       Skip yarn install/build (useful when artifacts already exist)
+  --no-cache                         Build Docker images without using cache
   -h, --help                         Show this message
 
 Environment overrides:
@@ -68,6 +70,7 @@ while [[ $# -gt 0 ]]; do
     --next-public-allowed-users) NEXT_PUBLIC_ALLOWED_USERS_LIST="$2"; shift 2 ;;
     --trigger-kargo) TRIGGER_KARGO=true; shift ;;
     --skip-build) SKIP_BUILD=true; shift ;;
+    --no-cache) NO_CACHE=true; shift ;;
     --wait-stage) WAIT_STAGE="$2"; shift 2 ;;
     -h|--help) usage ;;
     --*) echo "Unknown option: $1" >&2; exit 1 ;;
@@ -106,9 +109,17 @@ else
   echo ">>> Skipping yarn build (--skip-build)"
 fi
 
+DOCKER_BUILD_OPTS=""
+if [[ "$NO_CACHE" == "true" ]]; then
+  DOCKER_BUILD_OPTS="--no-cache"
+  echo ""
+  echo ">>> Building with --no-cache enabled"
+fi
+
 echo ""
 echo ">>> Building LangGraph API image..."
 docker build \
+  ${DOCKER_BUILD_OPTS} \
   --file Dockerfile \
   --tag "${API_IMAGE_REF}" \
   --tag "${API_IMAGE_NAME}:${VERSION}" \
@@ -117,6 +128,7 @@ docker build \
 echo ""
 echo ">>> Building web image..."
 docker build \
+  ${DOCKER_BUILD_OPTS} \
   --file apps/web/Dockerfile \
   --build-arg NEXT_PUBLIC_API_URL="${NEXT_PUBLIC_API_URL}" \
   --build-arg NEXT_PUBLIC_GITHUB_APP_CLIENT_ID="${NEXT_PUBLIC_GITHUB_APP_CLIENT_ID}" \

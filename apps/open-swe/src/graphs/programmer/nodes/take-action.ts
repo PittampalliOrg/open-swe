@@ -34,7 +34,10 @@ import { createInstallDependenciesTool } from "../../../tools/install-dependenci
 import { isLocalMode } from "@openswe/shared/open-swe/local-mode";
 import { createGrepTool } from "../../../tools/grep.js";
 import { getMcpTools } from "../../../utils/mcp-client.js";
-import { shouldDiagnoseError } from "../../../utils/tool-message-error.js";
+import {
+  shouldDiagnoseError,
+  hasRepetitiveToolCalls,
+} from "../../../utils/tool-message-error.js";
 import { getGitHubTokensFromConfig } from "../../../utils/github-tokens.js";
 import { processToolCallContent } from "../../../utils/tool-output-processing.js";
 import { getActiveTask } from "@openswe/shared/open-swe/tasks";
@@ -271,10 +274,23 @@ export async function takeAction(
     }
   }
 
-  const shouldRouteDiagnoseNode = shouldDiagnoseError([
-    ...state.internalMessages,
-    ...toolCallResults,
-  ]);
+  const allMessages = [...state.internalMessages, ...toolCallResults];
+  const hasHighErrorRate = shouldDiagnoseError(allMessages);
+  const hasRepetitiveActions = hasRepetitiveToolCalls(
+    state.internalMessages,
+    3, // threshold: same tool call made 3+ times
+    5, // lookbackGroups: check last 5 AI messages
+  );
+
+  // Route to diagnose if either high error rate OR repetitive tool calls detected
+  const shouldRouteDiagnoseNode = hasHighErrorRate || hasRepetitiveActions;
+
+  if (hasRepetitiveActions) {
+    logger.info("Detected repetitive tool calls - routing to diagnose node", {
+      hasHighErrorRate,
+      hasRepetitiveActions,
+    });
+  }
 
   const codebaseTree = await getCodebaseTree(config);
   // If the codebase tree failed to generate, fallback to the previous codebase tree, or if that's not defined, use the failed to generate message.

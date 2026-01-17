@@ -10,7 +10,10 @@ import {
 } from "@openswe/shared/open-swe/llm-task";
 import { isAllowedUser } from "@openswe/shared/github/allowed-users";
 import { decryptSecret } from "@openswe/shared/crypto";
-import { API_KEY_REQUIRED_MESSAGE } from "@openswe/shared/constants";
+import {
+  API_KEY_REQUIRED_MESSAGE,
+  GITHUB_USER_LOGIN_HEADER,
+} from "@openswe/shared/constants";
 
 const logger = createLogger(LogLevel.INFO, "ModelManager");
 
@@ -113,8 +116,21 @@ export class ModelManager {
     graphConfig: GraphConfig,
     provider: Provider,
   ): string | null {
-    const userLogin = (graphConfig.configurable as any)?.langgraph_auth_user
-      ?.display_name;
+    // Try to get user login from langgraph_auth_user (set by auth middleware)
+    // or fall back to x-github-user-login header (set by bodyParameters injection)
+    const authUser = (graphConfig.configurable as any)?.langgraph_auth_user;
+    const headerUserLogin = (graphConfig.configurable as any)?.[
+      GITHUB_USER_LOGIN_HEADER
+    ];
+
+    const userLogin = authUser?.display_name || headerUserLogin;
+
+    logger.info("getUserApiKey - user resolution", {
+      authUserDisplayName: authUser?.display_name ?? "null",
+      headerUserLogin: headerUserLogin ?? "null",
+      resolvedUserLogin: userLogin ?? "null",
+    });
+
     const secretsEncryptionKey = process.env.SECRETS_ENCRYPTION_KEY;
 
     if (!secretsEncryptionKey) {
@@ -123,6 +139,9 @@ export class ModelManager {
       );
     }
     if (!userLogin) {
+      logger.error("User login not found", {
+        configurableContent: JSON.stringify(graphConfig.configurable || {}),
+      });
       throw new Error("User login not found in config");
     }
 

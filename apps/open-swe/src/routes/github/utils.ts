@@ -195,17 +195,19 @@ export async function createRunFromWebhook(inputs: {
   if (!process.env.SECRETS_ENCRYPTION_KEY) {
     throw new Error("SECRETS_ENCRYPTION_KEY environment variable is required");
   }
+  const defaultHeaders = {
+    [GITHUB_INSTALLATION_TOKEN_COOKIE]: encryptSecret(
+      inputs.installationToken,
+      process.env.SECRETS_ENCRYPTION_KEY,
+    ),
+    [GITHUB_INSTALLATION_NAME]: inputs.installationName,
+    [GITHUB_USER_ID_HEADER]: inputs.userId.toString(),
+    [GITHUB_USER_LOGIN_HEADER]: inputs.userLogin,
+    [GITHUB_INSTALLATION_ID]: inputs.installationId.toString(),
+  };
+
   const langGraphClient = createLangGraphClient({
-    defaultHeaders: {
-      [GITHUB_INSTALLATION_TOKEN_COOKIE]: encryptSecret(
-        inputs.installationToken,
-        process.env.SECRETS_ENCRYPTION_KEY,
-      ),
-      [GITHUB_INSTALLATION_NAME]: inputs.installationName,
-      [GITHUB_USER_ID_HEADER]: inputs.userId.toString(),
-      [GITHUB_USER_LOGIN_HEADER]: inputs.userLogin,
-      [GITHUB_INSTALLATION_ID]: inputs.installationId.toString(),
-    },
+    defaultHeaders,
   });
 
   const threadId = uuidv4();
@@ -214,7 +216,11 @@ export async function createRunFromWebhook(inputs: {
     input: inputs.runInput,
     config: {
       recursion_limit: 400,
-      configurable: inputs.configurable,
+      configurable: {
+        ...inputs.configurable,
+        // Include GitHub headers in configurable for the graph to access tokens
+        ...defaultHeaders,
+      },
     },
     ifNotExists: "create",
     streamResumable: true,

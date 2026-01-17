@@ -5,11 +5,14 @@ import {
   GITHUB_INSTALLATION_TOKEN_COOKIE,
   GITHUB_INSTALLATION_NAME,
   GITHUB_INSTALLATION_ID,
+  GITHUB_USER_LOGIN_HEADER,
 } from "@openswe/shared/constants";
 import {
   getGitHubInstallationTokenOrThrow,
   getInstallationNameFromReq,
+  getInstallationNameFromBody,
   getGitHubAccessTokenOrThrow,
+  getGitHubUserLogin,
 } from "./utils";
 import { encryptSecret } from "@openswe/shared/crypto";
 
@@ -19,17 +22,35 @@ import { encryptSecret } from "@openswe/shared/crypto";
 export const { GET, POST, PUT, PATCH, DELETE, OPTIONS, runtime } =
   initApiPassthrough({
     apiUrl: process.env.LANGGRAPH_API_URL ?? "http://localhost:2024",
-    runtime: "edge", // default
+    runtime: "nodejs", // Changed from "edge" for self-hosted Kubernetes compatibility
     disableWarningLog: true,
-    bodyParameters: (req, body) => {
-      if (body.config?.configurable && "apiKeys" in body.config.configurable) {
-        const encryptionKey = process.env.SECRETS_ENCRYPTION_KEY;
-        if (!encryptionKey) {
-          throw new Error(
-            "SECRETS_ENCRYPTION_KEY environment variable is required",
-          );
-        }
+    bodyParameters: async (req, body) => {
+      const encryptionKey = process.env.SECRETS_ENCRYPTION_KEY;
+      if (!encryptionKey) {
+        throw new Error(
+          "SECRETS_ENCRYPTION_KEY environment variable is required",
+        );
+      }
 
+      console.log(
+        "[DEBUG] bodyParameters - incoming body keys:",
+        Object.keys(body || {}),
+      );
+      console.log(
+        "[DEBUG] bodyParameters - body.config exists:",
+        !!body?.config,
+      );
+
+      // Ensure body.config.configurable exists
+      if (!body.config) {
+        body.config = {};
+      }
+      if (!body.config.configurable) {
+        body.config.configurable = {};
+      }
+
+      // Existing API key encryption logic
+      if ("apiKeys" in body.config.configurable) {
         const apiKeys = body.config.configurable.apiKeys;
         const encryptedApiKeys: Record<string, unknown> = {};
 
@@ -44,8 +65,57 @@ export const { GET, POST, PUT, PATCH, DELETE, OPTIONS, runtime } =
 
         // Update the body with encrypted apiKeys
         body.config.configurable.apiKeys = encryptedApiKeys;
-        return body;
       }
+
+      // Inject GitHub headers into config.configurable
+      // This bypasses the broken configurable_headers mechanism in langgraph.json
+      const installationIdCookie = req.cookies.get(
+        GITHUB_INSTALLATION_ID_COOKIE,
+      )?.value;
+
+      if (!installationIdCookie) {
+        return body; // Skip injection, let auth handle validation
+      }
+
+      try {
+        const [installationToken, installationName, userLogin] =
+          await Promise.all([
+            getGitHubInstallationTokenOrThrow(
+              installationIdCookie,
+              encryptionKey,
+            ),
+            getInstallationNameFromBody(body, installationIdCookie),
+            getGitHubUserLogin(req),
+          ]);
+
+        body.config.configurable[GITHUB_TOKEN_COOKIE] =
+          getGitHubAccessTokenOrThrow(req, encryptionKey);
+        body.config.configurable[GITHUB_INSTALLATION_TOKEN_COOKIE] =
+          installationToken;
+        body.config.configurable[GITHUB_INSTALLATION_NAME] = installationName;
+        body.config.configurable[GITHUB_INSTALLATION_ID] = installationIdCookie;
+        body.config.configurable[GITHUB_USER_LOGIN_HEADER] = userLogin;
+        // Set langgraph_auth_user for model-manager compatibility (normally set by auth middleware)
+        body.config.configurable.langgraph_auth_user = {
+          identity: userLogin,
+          display_name: userLogin,
+          is_authenticated: true,
+        };
+        console.log(
+          "[DEBUG] bodyParameters - set langgraph_auth_user.display_name:",
+          userLogin,
+        );
+      } catch (error) {
+        console.warn(
+          "Failed to inject GitHub tokens into configurable:",
+          error,
+        );
+      }
+
+      console.log(
+        "[DEBUG] bodyParameters - final body.config.configurable.langgraph_auth_user:",
+        JSON.stringify(body.config.configurable.langgraph_auth_user),
+      );
       return body;
     },
     headers: async (req) => {

@@ -139,6 +139,8 @@ async function startProgrammerRun(input: {
         recursion_limit: 400,
         configurable: {
           ...getCustomConfigurableFields(config),
+          // Include GitHub headers in configurable for the Programmer to access tokens
+          ...defaultHeaders,
           ...(isLocalMode(config) && { [LOCAL_MODE_HEADER]: "true" }),
         },
       },

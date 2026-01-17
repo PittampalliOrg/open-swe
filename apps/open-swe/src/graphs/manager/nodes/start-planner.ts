@@ -83,6 +83,8 @@ export async function startPlanner(
           recursion_limit: 400,
           configurable: {
             ...getCustomConfigurableFields(config),
+            // Include GitHub headers in configurable for the Planner to access tokens
+            ...defaultHeaders,
             ...(isLocalMode(config) && {
               [LOCAL_MODE_HEADER]: "true",
             }),

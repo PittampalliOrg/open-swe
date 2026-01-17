@@ -19,6 +19,60 @@ export function getGitHubAccessTokenOrThrow(
   return encryptSecret(token, encryptionKey);
 }
 
+/**
+ * Get the raw (unencrypted) GitHub access token from the request.
+ */
+export function getRawGitHubAccessToken(req: NextRequest): string {
+  return req.cookies.get(GITHUB_TOKEN_COOKIE)?.value ?? "";
+}
+
+/**
+ * Get the GitHub user login from the access token.
+ * Uses fetch directly instead of Octokit for Edge runtime compatibility.
+ */
+export async function getGitHubUserLogin(req: NextRequest): Promise<string> {
+  const token = getRawGitHubAccessToken(req);
+  console.log(
+    "[DEBUG] getGitHubUserLogin - token exists:",
+    !!token,
+    "token length:",
+    token?.length ?? 0,
+  );
+  if (!token) {
+    console.log(
+      "[DEBUG] getGitHubUserLogin - No token found, returning empty string",
+    );
+    return "";
+  }
+
+  try {
+    // Use fetch directly for Edge runtime compatibility (Octokit doesn't work in Edge)
+    const response = await fetch("https://api.github.com/user", {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github.v3+json",
+        "User-Agent": "open-swe-web",
+      },
+    });
+
+    console.log(
+      "[DEBUG] getGitHubUserLogin - GitHub API response status:",
+      response.status,
+    );
+    if (!response.ok) {
+      console.error("GitHub API error:", response.status, response.statusText);
+      return "";
+    }
+
+    const user = await response.json();
+    console.log("[DEBUG] getGitHubUserLogin - user login:", user?.login);
+    return user?.login ?? "";
+  } catch (error) {
+    console.error("Failed to get GitHub user login:", error);
+    return "";
+  }
+}
+
 export async function getGitHubInstallationTokenOrThrow(
   installationIdCookie: string,
   encryptionKey: string,
@@ -78,6 +132,33 @@ export async function getInstallationNameFromReq(
     // no-op
   }
 
+  try {
+    return await getInstallationName(installationId);
+  } catch (error) {
+    console.error("Failed to get installation name:", error);
+    return "";
+  }
+}
+
+/**
+ * Get installation name from an already-parsed body object.
+ * Use this when the request body has already been consumed (e.g., in bodyParameters).
+ */
+export async function getInstallationNameFromBody(
+  body: Record<string, unknown>,
+  installationId: string,
+): Promise<string> {
+  // Try to get from body first
+  const input = body?.input as Record<string, unknown> | undefined;
+  const targetRepo = input?.targetRepository as
+    | Record<string, unknown>
+    | undefined;
+  const owner = targetRepo?.owner;
+  if (typeof owner === "string" && owner) {
+    return owner;
+  }
+
+  // Fall back to GitHub API
   try {
     return await getInstallationName(installationId);
   } catch (error) {

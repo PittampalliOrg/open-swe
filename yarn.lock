@@ -3206,17 +3206,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@langchain/langgraph-checkpoint@npm:^1.0.0":
-  version: 1.0.0
-  resolution: "@langchain/langgraph-checkpoint@npm:1.0.0"
-  dependencies:
-    uuid: "npm:^10.0.0"
-  peerDependencies:
-    "@langchain/core": ^1.0.1
-  checksum: 0e85633bd7975230b61ba709e30da7b74e542efe4b37f105b17ef0e1dde658d24851fa37d0850442e8aa934c6bf0cb3e85cfa98d9064e406ff9f3888ebfc3505
-  languageName: node
-  linkType: hard
-
 "@langchain/langgraph-checkpoint@npm:~0.0.18":
   version: 0.0.18
   resolution: "@langchain/langgraph-checkpoint@npm:0.0.18"
@@ -3327,24 +3316,6 @@ __metadata:
     zod-to-json-schema:
       optional: true
   checksum: d6de148ea88eedf90eb0618adc741bad0d70af37c6f68dd6abcb41ad349166893e28e3917ed80ffac53e03f34d9f14e58d8ff314acf5f07160640a327fd4f08f
-  languageName: node
-  linkType: hard
-
-"@langchain/langgraph@npm:^1.1.0":
-  version: 1.1.0
-  resolution: "@langchain/langgraph@npm:1.1.0"
-  dependencies:
-    "@langchain/langgraph-checkpoint": "npm:^1.0.0"
-    "@langchain/langgraph-sdk": "npm:~1.5.4"
-    uuid: "npm:^10.0.0"
-  peerDependencies:
-    "@langchain/core": ^1.0.1
-    zod: ^3.25.32 || ^4.2.0
-    zod-to-json-schema: ^3.x
-  peerDependenciesMeta:
-    zod-to-json-schema:
-      optional: true
-  checksum: 3d3e8b572c15862fc807579eacaf6e2a825de3294c12336dbf820dc43356ed9980e7e61bb99754bdc6255e1a015190a121b7a422cbddfa23320f860123c9f2b2
   languageName: node
   linkType: hard
 
@@ -4343,8 +4314,8 @@ __metadata:
   resolution: "@openswe/web@workspace:apps/web"
   dependencies:
     "@eslint/js": ^9.19.0
-    "@langchain/core": ^1.1.15
-    "@langchain/langgraph": ^1.1.0
+    "@langchain/core": ^0.3.65
+    "@langchain/langgraph": ^0.3.8
     "@langchain/langgraph-sdk": ^0.0.95
     "@octokit/app": ^16.0.1
     "@octokit/types": ^14.1.0

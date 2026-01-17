@@ -130,6 +130,71 @@ export function shouldDiagnoseError(messages: Array<BaseMessage>) {
   );
 }
 
+/**
+ * Extracts tool calls from AI messages for repetition detection
+ * @param messages Array of messages to process
+ * @returns Array of tool call signatures (name + JSON args)
+ */
+function extractToolCallSignatures(messages: Array<BaseMessage>): string[] {
+  const signatures: string[] = [];
+
+  for (const message of messages) {
+    if (isAIMessage(message) && message.tool_calls?.length) {
+      for (const toolCall of message.tool_calls) {
+        // Create a signature from the tool name and stringified args
+        const signature = `${toolCall.name}:${JSON.stringify(toolCall.args)}`;
+        signatures.push(signature);
+      }
+    }
+  }
+
+  return signatures;
+}
+
+/**
+ * Whether the AI is making repetitive tool calls without progress.
+ * This detects when the same tool call (name + args) is made multiple times
+ * in the recent message history, which indicates the AI is stuck in a loop.
+ *
+ * @param messages All messages to analyze
+ * @param threshold Number of times a tool call must repeat to trigger (default: 3)
+ * @param lookbackGroups Number of recent AI message groups to consider (default: 5)
+ * @returns True if repetitive tool calls are detected
+ */
+export function hasRepetitiveToolCalls(
+  messages: Array<BaseMessage>,
+  threshold: number = 3,
+  lookbackGroups: number = 5,
+): boolean {
+  // Get the last N AI messages
+  const recentAIMessages = messages.filter(isAIMessage).slice(-lookbackGroups);
+
+  if (recentAIMessages.length < threshold) {
+    return false;
+  }
+
+  const signatures = extractToolCallSignatures(recentAIMessages);
+
+  if (signatures.length < threshold) {
+    return false;
+  }
+
+  // Count occurrences of each signature
+  const signatureCounts = new Map<string, number>();
+  for (const sig of signatures) {
+    signatureCounts.set(sig, (signatureCounts.get(sig) || 0) + 1);
+  }
+
+  // Check if any signature appears >= threshold times
+  for (const count of signatureCounts.values()) {
+    if (count >= threshold) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export const getAllLastFailedActions = (messages: BaseMessage[]): string => {
   const result: string[] = [];
   let i = 0;
