@@ -1,12 +1,10 @@
 {
   "node_version": "20",
   "graphs": {
-    "programmer": "./apps/open-swe/src/graphs/programmer/index.ts:graph",
-    "planner": "./apps/open-swe/src/graphs/planner/index.ts:graph",
-    "manager": "./apps/open-swe/src/graphs/manager/index.ts:graph"
+    "coding": "./apps/open-swe-v2/src/agent.ts:agent"
   },
-  "env": "./apps/open-swe/.env",
-  "dependencies": ["./apps/open-swe"],
+  "env": "./apps/open-swe-v2/.env",
+  "dependencies": ["./apps/open-swe-v2"],
   "auth": {
     "path": "./apps/open-swe/src/security/auth.ts:auth"
   },
