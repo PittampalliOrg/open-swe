@@ -182,6 +182,11 @@ export class ModelManager {
       modelProvider: provider,
       max_retries: MAX_RETRIES,
       ...(apiKey ? { apiKey } : {}),
+      // Fix for LangChain issue #9205: prevent top_p=-1 from being sent to Anthropic API
+      // Use invocationKwargs to explicitly set top_p to undefined
+      ...(provider === "anthropic"
+        ? { invocationKwargs: { top_p: undefined }, topP: undefined }
+        : {}),
       ...(thinkingModel && provider === "anthropic"
         ? {
             thinking: { budget_tokens: thinkingBudgetTokens, type: "enabled" },
@@ -386,18 +391,18 @@ export class ModelManager {
         [LLMTask.SUMMARIZER]: "claude-opus-4-5",
       },
       "google-genai": {
-        [LLMTask.PLANNER]: "gemini-3-pro-preview",
-        [LLMTask.PROGRAMMER]: "gemini-3-pro-preview",
+        [LLMTask.PLANNER]: "gemini-2.5-pro-latest",
+        [LLMTask.PROGRAMMER]: "gemini-2.5-pro-latest",
         [LLMTask.REVIEWER]: "gemini-flash-latest",
         [LLMTask.ROUTER]: "gemini-flash-latest",
-        [LLMTask.SUMMARIZER]: "gemini-3-pro-preview",
+        [LLMTask.SUMMARIZER]: "gemini-2.5-pro-latest",
       },
       openai: {
-        [LLMTask.PLANNER]: "gpt-5-codex",
-        [LLMTask.PROGRAMMER]: "gpt-5-codex",
-        [LLMTask.REVIEWER]: "gpt-5-codex",
-        [LLMTask.ROUTER]: "gpt-5-nano",
-        [LLMTask.SUMMARIZER]: "gpt-5-mini",
+        [LLMTask.PLANNER]: "gpt-4o",
+        [LLMTask.PROGRAMMER]: "gpt-4o",
+        [LLMTask.REVIEWER]: "gpt-4o",
+        [LLMTask.ROUTER]: "gpt-4o-mini",
+        [LLMTask.SUMMARIZER]: "gpt-4o-mini",
       },
     };
 
