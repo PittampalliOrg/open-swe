@@ -1,0 +1,20 @@
+# DevEnv configuration for Open-SWE
+# See: https://devenv.sh/reference/yaml-options/
+
+inputs:
+  nixpkgs:
+    url: github:NixOS/nixpkgs/nixos-unstable
+  nix2container:
+    url: github:nlewo/nix2container
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
+  mk-shell-bin:
+    url: github:rrbutani/nix-mk-shell-bin
+
+# Allow unfree packages (some tools may need this)
+allowUnfree: true
+
+# Import the main devenv.nix configuration
+imports:
+  - ./devenv.nix
