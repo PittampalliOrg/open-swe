@@ -7,13 +7,22 @@ import {
   deleteChatById,
 } from "@/lib/db/queries";
 
-// Check if we're in development mode without full auth/db setup
-const isDevelopmentMode = !process.env.AUTH_SECRET || !process.env.POSTGRES_URL;
+// Check if we're in development mode - allow unauthenticated access
+// This is true when either:
+// 1. AUTH_SECRET or POSTGRES_URL is not set (no auth/db)
+// 2. NODE_ENV is development (local dev with db but no user login)
+const isDevelopmentMode =
+  !process.env.AUTH_SECRET ||
+  !process.env.POSTGRES_URL ||
+  process.env.NODE_ENV === "development";
 
 export async function GET(request: Request) {
   try {
-    // In development mode without auth/db, return empty data
-    if (isDevelopmentMode) {
+    // Check if database is available
+    const hasDatabase = !!process.env.POSTGRES_URL;
+
+    // In development mode without database, return empty data
+    if (!hasDatabase) {
       const { searchParams } = new URL(request.url);
       const chatId = searchParams.get("chatId");
 
@@ -31,12 +40,17 @@ export async function GET(request: Request) {
 
     const session = await auth();
 
-    if (!session?.user) {
+    // In development mode, allow unauthenticated access
+    if (!session?.user && !isDevelopmentMode) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
         headers: { "Content-Type": "application/json" },
       });
     }
+
+    // Use a default user ID in development mode when not authenticated
+    const DEV_USER_ID = "00000000-0000-0000-0000-000000000001";
+    const userId = session?.user?.id || DEV_USER_ID;
 
     const { searchParams } = new URL(request.url);
     const chatId = searchParams.get("chatId");
@@ -52,8 +66,8 @@ export async function GET(request: Request) {
         });
       }
 
-      // Verify ownership
-      if (chat.userId !== session.user.id) {
+      // Verify ownership (skip in development mode)
+      if (!isDevelopmentMode && chat.userId !== userId) {
         return new Response(JSON.stringify({ error: "Forbidden" }), {
           status: 403,
           headers: { "Content-Type": "application/json" },
@@ -78,8 +92,10 @@ export async function GET(request: Request) {
       );
     }
 
-    // Get all chats for the user
-    const chats = await getChatsByUserId(session.user.id);
+    // Get all chats for the user (or all chats in dev mode)
+    const chats = isDevelopmentMode
+      ? await getChatsByUserId(userId) // Will return empty if dev-user doesn't exist
+      : await getChatsByUserId(userId);
 
     return new Response(JSON.stringify({ chats }), {
       status: 200,
