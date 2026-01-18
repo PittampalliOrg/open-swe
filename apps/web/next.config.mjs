@@ -13,6 +13,12 @@ const nextConfig = {
       bodySizeLimit: "10mb",
     },
   },
+  // Allow cross-origin requests in development
+  allowedDevOrigins: [
+    "open-swe-ui.cnoe.localtest.me",
+    "localhost",
+    "127.0.0.1",
+  ],
 };
 
 export default nextConfig;

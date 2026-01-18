@@ -12,7 +12,13 @@ export async function saveChatAction(data: {
   title: string;
   visibility?: "public" | "private";
 }) {
-  return dbSaveChat(data);
+  try {
+    return await dbSaveChat(data);
+  } catch (error) {
+    // Gracefully handle missing database - log but don't fail
+    console.warn("Database not available, skipping chat save:", error);
+    return null;
+  }
 }
 
 export async function saveMessagesAction(data: {
@@ -25,7 +31,12 @@ export async function saveMessagesAction(data: {
     createdAt: Date;
   }>;
 }) {
-  return dbSaveMessages(data);
+  try {
+    return await dbSaveMessages(data);
+  } catch (error) {
+    console.warn("Database not available, skipping messages save:", error);
+    return null;
+  }
 }
 
 export async function saveAgentStateAction(data: {
@@ -36,5 +47,10 @@ export async function saveAgentStateAction(data: {
   sandboxSessionId?: string;
   status?: "idle" | "running" | "completed" | "error";
 }) {
-  return dbSaveAgentState(data);
+  try {
+    return await dbSaveAgentState(data);
+  } catch (error) {
+    console.warn("Database not available, skipping agent state save:", error);
+    return null;
+  }
 }

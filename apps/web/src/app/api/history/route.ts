@@ -7,8 +7,28 @@ import {
   deleteChatById,
 } from "@/lib/db/queries";
 
+// Check if we're in development mode without full auth/db setup
+const isDevelopmentMode = !process.env.AUTH_SECRET || !process.env.POSTGRES_URL;
+
 export async function GET(request: Request) {
   try {
+    // In development mode without auth/db, return empty data
+    if (isDevelopmentMode) {
+      const { searchParams } = new URL(request.url);
+      const chatId = searchParams.get("chatId");
+
+      if (chatId) {
+        return new Response(
+          JSON.stringify({ chat: null, messages: [], agentState: null }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ chats: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
     const session = await auth();
 
     if (!session?.user) {
