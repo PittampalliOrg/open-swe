@@ -17,7 +17,11 @@
     "lint:fix": "next lint --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "clean": "rm -rf .turbo .next || true && rm next-env.d.ts || true"
+    "clean": "rm -rf .turbo .next || true && rm next-env.d.ts || true",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:push": "drizzle-kit push",
+    "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
     "@ai-sdk/react": "^3.0.32",
@@ -91,6 +95,7 @@
     "@types/uuid": "^10.0.0",
     "autoprefixer": "^10.4.20",
     "dotenv": "^16.4.7",
+    "drizzle-kit": "^0.27.0",
     "eslint": "^9.19.0",
     "eslint-config-next": "15.2.2",
     "eslint-plugin-react-hooks": "^5.0.0",

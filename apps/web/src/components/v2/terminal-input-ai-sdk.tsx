@@ -15,7 +15,11 @@ import { hasApiKeySet } from "@/lib/api-keys";
 import { useUser } from "@/hooks/useUser";
 import { isAllowedUser } from "@openswe/shared/github/allowed-users";
 import { repoHasIssuesEnabled } from "@/lib/repo-has-issues";
-import { saveChat, saveMessages, saveAgentState } from "@/lib/db/queries";
+import {
+  saveChatAction,
+  saveMessagesAction,
+  saveAgentStateAction,
+} from "@/app/actions/chat";
 
 interface TerminalInputAISDKProps {
   placeholder?: string;
@@ -108,16 +112,16 @@ export function TerminalInputAISDK({
         const newChatId = uuidv4();
         const messageId = uuidv4();
 
-        // Save the chat to the database
+        // Save the chat to the database using server actions
         try {
-          await saveChat({
+          await saveChatAction({
             id: newChatId,
             userId: `github-${user.login}`,
             title: trimmedMessage.substring(0, 100),
           });
 
           // Save the initial message
-          await saveMessages({
+          await saveMessagesAction({
             messages: [
               {
                 id: messageId,
@@ -130,7 +134,7 @@ export function TerminalInputAISDK({
           });
 
           // Save the agent state with target repository
-          await saveAgentState({
+          await saveAgentStateAction({
             chatId: newChatId,
             targetRepository: selectedRepository,
             status: "idle",

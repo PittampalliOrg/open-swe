@@ -3,6 +3,7 @@ import {
   getChatsByUserId,
   getChatById,
   getMessagesByChatId,
+  getAgentStateByChatId,
   deleteChatById,
 } from "@/lib/db/queries";
 
@@ -39,12 +40,16 @@ export async function GET(request: Request) {
         });
       }
 
-      const messages = await getMessagesByChatId({ id: chatId });
+      const [messages, agentState] = await Promise.all([
+        getMessagesByChatId({ id: chatId }),
+        getAgentStateByChatId(chatId),
+      ]);
 
       return new Response(
         JSON.stringify({
           chat,
           messages,
+          agentState,
         }),
         {
           status: 200,
