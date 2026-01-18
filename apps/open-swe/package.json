@@ -24,6 +24,9 @@
     "postinstall": "turbo build"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^3.0.12",
+    "@ai-sdk/google": "^3.0.3",
+    "@ai-sdk/openai": "^3.0.9",
     "@daytonaio/sdk": "^0.25.5",
     "@langchain/anthropic": "^0.3.26",
     "@langchain/community": "^0.3.47",
@@ -39,12 +42,15 @@
     "@octokit/rest": "^22.0.0",
     "@octokit/webhooks": "^14.0.2",
     "@openswe/shared": "*",
+    "ai": "^6.0.30",
     "bcrypt": "^6.0.0",
     "diff": "^8.0.1",
+    "drizzle-orm": "^0.34.0",
     "hono": "^4.8.3",
     "jsonwebtoken": "^9.0.2",
     "langchain": "^0.3.26",
     "langsmith": "^0.3.29",
+    "postgres": "^3.4.4",
     "uuid": "^11.0.5",
     "zod": "^3.25.32"
   },

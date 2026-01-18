@@ -1,0 +1,133 @@
+import { auth } from "@/app/(auth)/auth";
+import {
+  getChatsByUserId,
+  getChatById,
+  getMessagesByChatId,
+  deleteChatById,
+} from "@/lib/db/queries";
+
+export async function GET(request: Request) {
+  try {
+    const session = await auth();
+
+    if (!session?.user) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const chatId = searchParams.get("chatId");
+
+    if (chatId) {
+      // Get specific chat with messages
+      const chat = await getChatById({ id: chatId });
+
+      if (!chat) {
+        return new Response(JSON.stringify({ error: "Chat not found" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      // Verify ownership
+      if (chat.userId !== session.user.id) {
+        return new Response(JSON.stringify({ error: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const messages = await getMessagesByChatId({ id: chatId });
+
+      return new Response(
+        JSON.stringify({
+          chat,
+          messages,
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }
+
+    // Get all chats for the user
+    const chats = await getChatsByUserId(session.user.id);
+
+    return new Response(JSON.stringify({ chats }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  } catch (error) {
+    console.error("History API error:", error);
+    return new Response(
+      JSON.stringify({
+        error: error instanceof Error ? error.message : "Unknown error",
+      }),
+      {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const session = await auth();
+
+    if (!session?.user) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const chatId = searchParams.get("chatId");
+
+    if (!chatId) {
+      return new Response(JSON.stringify({ error: "chatId is required" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const chat = await getChatById({ id: chatId });
+
+    if (!chat) {
+      return new Response(JSON.stringify({ error: "Chat not found" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    // Verify ownership
+    if (chat.userId !== session.user.id) {
+      return new Response(JSON.stringify({ error: "Forbidden" }), {
+        status: 403,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const deletedChat = await deleteChatById({ id: chatId });
+
+    return new Response(JSON.stringify({ deleted: deletedChat }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  } catch (error) {
+    console.error("History API delete error:", error);
+    return new Response(
+      JSON.stringify({
+        error: error instanceof Error ? error.message : "Unknown error",
+      }),
+      {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+  }
+}
