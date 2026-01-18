@@ -1,23 +1,33 @@
 "use client";
 
-import { ThreadView } from "@/components/v2/thread-view";
+import { ThreadViewV2 } from "@/components/v2/thread-view-v2";
 import { ThreadViewLoading } from "@/components/v2/thread-view-loading";
 import { ThreadErrorCard } from "@/components/v2/thread-error-card";
 import { useThreadMetadata } from "@/hooks/useThreadMetadata";
 import { useThreadsSWR } from "@/hooks/useThreadsSWR";
 import { useStream } from "@langchain/langgraph-sdk/react";
-import { MANAGER_GRAPH_ID } from "@openswe/shared/constants";
-import { ManagerGraphState } from "@openswe/shared/open-swe/manager/types";
+import { CODING_GRAPH_ID } from "@openswe/shared/constants";
+import { Message } from "@langchain/langgraph-sdk";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { use, useEffect, useRef, useState } from "react";
 import { Client, Thread } from "@langchain/langgraph-sdk";
 
+// V2 DeepAgent state type - uses Record<string, unknown> base for LangGraph SDK compatibility
+type DeepAgentState = Record<string, unknown> & {
+  messages: Message[];
+  todos?: Array<{
+    content: string;
+    status: "pending" | "in_progress" | "completed";
+  }>;
+  files?: Record<string, string>;
+};
+
 async function fetchInitialThread(
-  client: Client<ManagerGraphState>,
+  client: Client<DeepAgentState>,
   threadId: string,
   reqCount = 0,
-): Promise<Thread<ManagerGraphState> | null> {
+): Promise<Thread<DeepAgentState> | null> {
   try {
     return await client.threads.get(threadId);
   } catch (e) {
@@ -43,19 +53,19 @@ export default function ThreadPage({
   params: Promise<ThreadPageProps>;
 }) {
   const [initialFetchedThread, setInitialFetchedThread] =
-    useState<Thread<ManagerGraphState> | null>(null);
+    useState<Thread<DeepAgentState> | null>(null);
   const router = useRouter();
   const { thread_id } = use(params);
-  const stream = useStream<ManagerGraphState>({
+  const stream = useStream<DeepAgentState>({
     apiUrl: process.env.NEXT_PUBLIC_API_URL ?? "",
-    assistantId: MANAGER_GRAPH_ID,
+    assistantId: CODING_GRAPH_ID,
     threadId: thread_id,
     reconnectOnMount: true,
     fetchStateHistory: false,
   });
 
   const { threads, isLoading: threadsLoading } = useThreadsSWR({
-    assistantId: MANAGER_GRAPH_ID,
+    assistantId: CODING_GRAPH_ID,
     disableOrgFiltering: true,
   });
 
@@ -83,7 +93,7 @@ export default function ThreadPage({
   const initialThreadFetched = useRef(false);
   useEffect(() => {
     if (!thread && !initialFetchedThread && !initialThreadFetched.current) {
-      fetchInitialThread(stream.client as Client<ManagerGraphState>, thread_id)
+      fetchInitialThread(stream.client as Client<DeepAgentState>, thread_id)
         .then(setInitialFetchedThread)
         .finally(() => (initialThreadFetched.current = true));
     }
@@ -111,7 +121,7 @@ export default function ThreadPage({
 
   return (
     <div className="bg-background fixed inset-0">
-      <ThreadView
+      <ThreadViewV2
         stream={stream}
         displayThread={currentDisplayThread}
         onBackToHome={handleBackToHome}
