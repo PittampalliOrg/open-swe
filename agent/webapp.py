@@ -51,10 +51,12 @@ from .utils.slack import (
     strip_bot_mention,
     verify_slack_signature,
 )
+from .logging_middleware import LoggingMiddleware
 
 logger = logging.getLogger(__name__)
 
 app = FastAPI()
+app.add_middleware(LoggingMiddleware)
 
 LINEAR_WEBHOOK_SECRET = os.environ.get("LINEAR_WEBHOOK_SECRET", "")
 GITHUB_WEBHOOK_SECRET = os.environ.get("GITHUB_WEBHOOK_SECRET", "")
