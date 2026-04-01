@@ -372,6 +372,7 @@ The server runs on `http://localhost:2024` with these endpoints:
 | `POST /webhooks/slack` | Slack event webhooks |
 | `GET /webhooks/slack` | Slack webhook verification |
 | `GET /health` | Health check |
+| `GET /healthz` | Kubernetes-style health check |
 
 ## 8. Verify it works
 
