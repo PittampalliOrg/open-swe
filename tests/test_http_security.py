@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import socket
 import sys
 import types
 
@@ -54,6 +55,13 @@ class FakeResponse:
             raise requests.exceptions.HTTPError(f"{self.status_code} error")
 
 
+def _fake_getaddrinfo_public(host, port, *args, **kwargs):
+    """Return a public IP for any hostname to avoid DNS resolution issues in tests."""
+    if host == "169.254.169.254":
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 0))]
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+
 def test_fetch_url_blocks_private_ip_without_issuing_a_request(monkeypatch) -> None:
     def fail_request(*args, **kwargs):  # type: ignore[no-untyped-def]
         raise AssertionError("request should not be issued for blocked URLs")
@@ -83,6 +91,7 @@ def test_fetch_url_blocks_redirects_to_private_ips(monkeypatch) -> None:
         )
 
     monkeypatch.setattr(http_request_tool.requests, "request", fake_request)
+    monkeypatch.setattr(http_request_tool.socket, "getaddrinfo", _fake_getaddrinfo_public)
 
     result = fetch_url_tool.fetch_url("https://example.com/start")
 

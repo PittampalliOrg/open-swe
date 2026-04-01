@@ -3,9 +3,11 @@ from unittest.mock import MagicMock
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from agent.middleware.ensure_no_empty_msg import (
+    MAX_DIAGNOSIS_ATTEMPTS,
     check_if_confirming_completion,
     check_if_model_already_called_commit_and_open_pr,
     check_if_model_messaged_user,
+    count_consecutive_diagnosis_messages,
     ensure_no_empty_msg,
     get_every_message_since_last_human,
 )
@@ -163,6 +165,52 @@ class TestCheckIfConfirmingCompletion:
         assert check_if_confirming_completion(messages) is True
 
 
+class TestCountConsecutiveDiagnosisMessages:
+    def test_counts_trailing_no_op(self) -> None:
+        messages = [
+            HumanMessage(content="go"),
+            AIMessage(content=""),
+            ToolMessage(content="noop", tool_call_id="1", name="no_op"),
+        ]
+        assert count_consecutive_diagnosis_messages(messages) == 1
+
+    def test_counts_trailing_confirming_completion(self) -> None:
+        messages = [
+            HumanMessage(content="go"),
+            AIMessage(content="done"),
+            ToolMessage(content="confirm", tool_call_id="1", name="confirming_completion"),
+        ]
+        assert count_consecutive_diagnosis_messages(messages) == 1
+
+    def test_counts_multiple_consecutive(self) -> None:
+        messages = [
+            HumanMessage(content="go"),
+            AIMessage(content=""),
+            ToolMessage(content="noop", tool_call_id="1", name="no_op"),
+            AIMessage(content=""),
+            ToolMessage(content="noop", tool_call_id="2", name="no_op"),
+            AIMessage(content="still empty"),
+            ToolMessage(content="confirm", tool_call_id="3", name="confirming_completion"),
+        ]
+        assert count_consecutive_diagnosis_messages(messages) == 3
+
+    def test_stops_at_non_diagnosis_tool(self) -> None:
+        messages = [
+            HumanMessage(content="go"),
+            ToolMessage(content="result", tool_call_id="0", name="bash"),
+            AIMessage(content=""),
+            ToolMessage(content="noop", tool_call_id="1", name="no_op"),
+        ]
+        assert count_consecutive_diagnosis_messages(messages) == 1
+
+    def test_zero_when_no_diagnosis(self) -> None:
+        messages = [
+            HumanMessage(content="go"),
+            AIMessage(content="done"),
+        ]
+        assert count_consecutive_diagnosis_messages(messages) == 0
+
+
 class TestEnsureNoEmptyMsgCommitAndNotify:
     """Tests the branch: commit_and_open_pr was called AND user was messaged -> return None."""
 
@@ -245,3 +293,70 @@ class TestEnsureNoEmptyMsgCommitAndNotify:
         assert result is not None
         assert len(result["messages"]) == 2
         assert result["messages"][0].tool_calls[0]["name"] == "no_op"
+
+
+class TestDiagnosisLoopPrevention:
+    """Tests that the middleware stops injecting after MAX_DIAGNOSIS_ATTEMPTS."""
+
+    def _make_runtime(self) -> MagicMock:
+        return MagicMock()
+
+    def test_stops_after_max_no_op_attempts(self) -> None:
+        msgs = [HumanMessage(content="do something")]
+        for i in range(MAX_DIAGNOSIS_ATTEMPTS):
+            msgs.append(AIMessage(content=""))
+            msgs.append(
+                ToolMessage(content="noop", tool_call_id=str(i), name="no_op"),
+            )
+        msgs.append(AIMessage(content=""))
+        state = {"messages": msgs}
+
+        result = ensure_no_empty_msg.after_model(state, self._make_runtime())
+
+        assert result is None
+
+    def test_first_empty_message_injects_no_op(self) -> None:
+        state = {
+            "messages": [
+                HumanMessage(content="do something"),
+                AIMessage(content=""),
+            ]
+        }
+
+        result = ensure_no_empty_msg.after_model(state, self._make_runtime())
+
+        assert result is not None
+        assert result["messages"][0].tool_calls[0]["name"] == "no_op"
+
+    def test_stops_confirming_completion_loop(self) -> None:
+        msgs = [HumanMessage(content="do something")]
+        for i in range(MAX_DIAGNOSIS_ATTEMPTS):
+            msgs.append(AIMessage(content="I'm done"))
+            msgs.append(
+                ToolMessage(
+                    content="confirm",
+                    tool_call_id=str(i),
+                    name="confirming_completion",
+                ),
+            )
+        msgs.append(AIMessage(content="I'm really done"))
+        state = {"messages": msgs}
+
+        result = ensure_no_empty_msg.after_model(state, self._make_runtime())
+
+        assert result is None
+
+    def test_mixed_diagnosis_messages_count_together(self) -> None:
+        msgs = [HumanMessage(content="do something")]
+        msgs.append(AIMessage(content=""))
+        msgs.append(ToolMessage(content="noop", tool_call_id="0", name="no_op"))
+        msgs.append(AIMessage(content="done"))
+        msgs.append(ToolMessage(content="confirm", tool_call_id="1", name="confirming_completion"))
+        msgs.append(AIMessage(content=""))
+        msgs.append(ToolMessage(content="noop", tool_call_id="2", name="no_op"))
+        msgs.append(AIMessage(content=""))
+        state = {"messages": msgs}
+
+        result = ensure_no_empty_msg.after_model(state, self._make_runtime())
+
+        assert result is None

@@ -5,6 +5,8 @@ from langchain.agents.middleware import AgentState, after_model
 from langchain_core.messages import AnyMessage, ToolMessage
 from langgraph.runtime import Runtime
 
+MAX_DIAGNOSIS_ATTEMPTS = 3
+
 
 def get_every_message_since_last_human(state: AgentState) -> list[AnyMessage]:
     messages = state["messages"]
@@ -48,13 +50,31 @@ def check_if_no_op(messages: list[AnyMessage]) -> bool:
     return False
 
 
+def count_consecutive_diagnosis_messages(messages: list[AnyMessage]) -> int:
+    """Count consecutive no_op/confirming_completion pairs at the end of the message list."""
+    count = 0
+    for msg in reversed(messages):
+        if msg.type == "tool" and msg.name in ("no_op", "confirming_completion"):
+            count += 1
+        elif msg.type == "ai":
+            continue
+        else:
+            break
+    return count
+
+
 @after_model
 def ensure_no_empty_msg(state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
     last_msg = state["messages"][-1]
     has_contents = bool(last_msg.text())
     has_tool_calls = bool(last_msg.tool_calls)
+
+    messages_since_last_human = get_every_message_since_last_human(state)
+
+    if count_consecutive_diagnosis_messages(messages_since_last_human) >= MAX_DIAGNOSIS_ATTEMPTS:
+        return None
+
     if not has_tool_calls and not has_contents:
-        messages_since_last_human = get_every_message_since_last_human(state)
         if check_if_no_op(messages_since_last_human):
             return None
 
@@ -75,11 +95,6 @@ def ensure_no_empty_msg(state: AgentState, runtime: Runtime) -> dict[str, Any] |
         return {"messages": [last_msg, no_op_tool_msg]}
 
     if has_contents and not has_tool_calls:
-        # See if the model already called open_pr or it sent a slack/linear message
-        # First, get every message since the last human message
-        messages_since_last_human = get_every_message_since_last_human(state)
-
-        # If it opened a PR, we don't need to do anything
         if (
             check_if_model_already_called_commit_and_open_pr(messages_since_last_human)
             or check_if_model_messaged_user(messages_since_last_human)
