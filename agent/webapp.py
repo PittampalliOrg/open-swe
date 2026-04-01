@@ -14,6 +14,7 @@ from langchain_core.messages.content import create_text_block
 from langgraph_sdk import get_client
 from langgraph_sdk.client import LangGraphClient
 
+from .middleware import RequestLoggingMiddleware
 from .utils.auth import (
     is_bot_token_only_mode,
     persist_encrypted_github_token,
@@ -55,6 +56,7 @@ from .utils.slack import (
 logger = logging.getLogger(__name__)
 
 app = FastAPI()
+app.add_middleware(RequestLoggingMiddleware)
 
 LINEAR_WEBHOOK_SECRET = os.environ.get("LINEAR_WEBHOOK_SECRET", "")
 GITHUB_WEBHOOK_SECRET = os.environ.get("GITHUB_WEBHOOK_SECRET", "")
