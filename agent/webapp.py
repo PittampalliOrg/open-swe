@@ -1095,6 +1095,12 @@ async def health_check() -> dict[str, str]:
     return {"status": "healthy"}
 
 
+@app.get("/healthz")
+async def healthz_check() -> dict[str, str]:
+    """Kubernetes-style health check endpoint."""
+    return {"status": "ok"}
+
+
 _SUPPORTED_GH_EVENTS = frozenset(
     ["issue_comment", "issues", "pull_request_review_comment", "pull_request_review"]
 )
