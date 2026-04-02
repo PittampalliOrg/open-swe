@@ -17,6 +17,7 @@ from ..encryption import encrypt_token
 from .github_app import get_github_app_installation_token
 from .github_token import get_github_token_from_thread
 from .github_user_email_map import GITHUB_USER_EMAIL_MAP
+from .keycloak_oidc import exchange_keycloak_token_for_github, is_keycloak_configured
 from .linear import comment_on_linear_issue
 from .slack import post_slack_ephemeral_message, post_slack_thread_reply
 
@@ -33,11 +34,12 @@ USER_ID_API_KEY_MAP = os.environ.get("USER_ID_API_KEY_MAP", "")
 
 logger.debug(
     "Auth env snapshot: LANGSMITH_API_KEY_PROD=%s LANGSMITH_ENDPOINT=%s "
-    "LANGSMITH_HOST_API_URL=%s GITHUB_OAUTH_PROVIDER_ID=%s",
+    "LANGSMITH_HOST_API_URL=%s GITHUB_OAUTH_PROVIDER_ID=%s KEYCLOAK=%s",
     "set" if LANGSMITH_API_KEY else "missing",
     "set" if LANGSMITH_API_URL else "missing",
     "set" if LANGSMITH_HOST_API_URL else "missing",
     "set" if GITHUB_OAUTH_PROVIDER_ID else "missing",
+    "set" if is_keycloak_configured() else "missing",
 )
 
 
@@ -48,7 +50,12 @@ def is_bot_token_only_mode() -> bool:
     X_SERVICE_AUTH_JWT_SECRET nor USER_ID_API_KEY_MAP is configured, meaning we
     can't resolve per-user GitHub OAuth tokens. In this mode the GitHub App
     installation token is used for all git operations instead.
+
+    Note: if Keycloak OIDC is configured it takes precedence over bot-token
+    mode, because per-user tokens can be obtained via Keycloak.
     """
+    if is_keycloak_configured():
+        return False
     return bool(LANGSMITH_API_KEY and not X_SERVICE_AUTH_JWT_SECRET and not USER_ID_API_KEY_MAP)
 
 
@@ -175,7 +182,8 @@ async def get_github_token_for_user(ls_user_id: str, tenant_id: str) -> dict[str
 async def resolve_github_token_from_email(email: str) -> dict[str, Any]:
     """Resolve a GitHub token for a user identified by email.
 
-    Chains get_ls_user_id_from_email -> get_github_token_for_user.
+    Tries Keycloak OIDC first (if configured), then falls back to the
+    LangSmith OAuth flow.
 
     Returns:
         Dict with one of:
@@ -183,6 +191,19 @@ async def resolve_github_token_from_email(email: str) -> dict[str, Any]:
         - {"auth_url": str} if user needs to authenticate via OAuth
         - {"error": str} on failure; error="no_ls_user" if email not in LangSmith
     """
+    if is_keycloak_configured():
+        logger.info("Attempting Keycloak OIDC token exchange for %s", email)
+        result = await exchange_keycloak_token_for_github(email)
+        if result.get("token"):
+            return result
+        if result.get("auth_url"):
+            return result
+        logger.warning(
+            "Keycloak token exchange failed for %s: %s — falling back to LangSmith",
+            email,
+            result.get("error"),
+        )
+
     user_info = await get_ls_user_id_from_email(email)
     ls_user_id = user_info.get("ls_user_id")
     tenant_id = user_info.get("tenant_id")
@@ -293,6 +314,32 @@ async def save_encrypted_token_from_email(
         )
         await leave_failure_comment(source, message)
         raise ValueError("GitHub auth failed: missing user_email")
+
+    if is_keycloak_configured():
+        logger.info("Attempting Keycloak OIDC token exchange for %s (save path)", email)
+        kc_result = await exchange_keycloak_token_for_github(email)
+        kc_token = kc_result.get("token")
+        if kc_token:
+            encrypted = await persist_encrypted_github_token(thread_id, kc_token)
+            return kc_token, encrypted
+        kc_auth_url = kc_result.get("auth_url")
+        if kc_auth_url:
+            work_item_label = _work_item_label(source)
+            auth_link_text = _auth_link_text(source, kc_auth_url)
+            message = (
+                "🔐 **GitHub Authentication Required**\n\n"
+                f"To allow the Open SWE agent to work on this {work_item_label}, "
+                "please link your GitHub account in Keycloak:\n\n"
+                f"{auth_link_text}\n\n"
+                f"{_retry_instruction(source)}"
+            )
+            await leave_failure_comment(source, message)
+            raise ValueError("User not authenticated via Keycloak.")
+        logger.warning(
+            "Keycloak token exchange failed for %s: %s — falling back to LangSmith",
+            email,
+            kc_result.get("error"),
+        )
 
     user_info = await get_ls_user_id_from_email(email)
     ls_user_id = user_info.get("ls_user_id")
