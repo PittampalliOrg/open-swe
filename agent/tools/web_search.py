@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import os
 from typing import Any
@@ -37,27 +36,22 @@ def web_search(
             "error": "EXA_API_KEY is not configured. Please add it to your environment variables.",
         }
 
-    async def _search() -> dict[str, Any]:
+    try:
         client = Exa(api_key=api_key)
         if include_contents:
-            result = await asyncio.to_thread(
-                client.search_and_contents,
+            result = client.search_and_contents(
                 query,
                 text=True,
                 num_results=num_results,
                 type="auto",
             )
         else:
-            result = await asyncio.to_thread(
-                client.search,
+            result = client.search(
                 query,
                 num_results=num_results,
                 type="auto",
             )
         return {"success": True, "results": str(result), "error": None}
-
-    try:
-        return asyncio.run(_search())
     except Exception as e:
         logger.exception("web_search failed")
         return {"success": False, "results": None, "error": f"{type(e).__name__}: {e}"}

@@ -131,6 +131,41 @@ def test_github_webhook_ignores_issue_events_without_body_or_title_change(monkey
     assert called is False
 
 
+def test_github_webhook_ignores_issue_without_openswe_tag(monkeypatch) -> None:
+    """Verify that an issue without @openswe/@open-swe tags is ignored."""
+    called = False
+
+    async def fake_process_github_issue(payload: dict[str, object], event_type: str) -> None:
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr(webapp, "process_github_issue", fake_process_github_issue)
+    monkeypatch.setattr(webapp, "GITHUB_WEBHOOK_SECRET", _TEST_WEBHOOK_SECRET)
+
+    client = TestClient(webapp.app)
+    response = _post_github_webhook(
+        client,
+        "issues",
+        {
+            "action": "opened",
+            "issue": {
+                "id": 1775132019,
+                "number": 99,
+                "title": "Webhook test: trigger workflow 1775132019",
+                "body": "This issue was created as a live webhook test.",
+            },
+            "repository": {"owner": {"login": "langchain-ai"}, "name": "open-swe"},
+            "sender": {"login": "testuser"},
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ignored"
+    assert "openswe" in data["reason"].lower() or "open-swe" in data["reason"].lower()
+    assert called is False
+
+
 def test_github_webhook_accepts_issue_comment_events(monkeypatch) -> None:
     called: dict[str, object] = {}
 
